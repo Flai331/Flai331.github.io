@@ -141,7 +141,7 @@ async function importPruefen(text, datei) {
     ok: () => { const w = $('#wZiel').value; if (w === 'sammlung') gut.forEach(proSammlung); else { const d = Z.decks.find(y => y.id === w) || neuesDeck($('#wName').value.trim()); gut.forEach(x => proDeck(d, x)); Z.deck = d.id; } sichern('sammlung', 'decks'); schliess(); melde(`${mz(zahl(gut), 'Karte', 'Karten')} hinzugefügt.`); zeig(w === 'sammlung' ? 'sammlung' : 'decks', true); } });
 }
 async function preise(liste, still) { const n = S.alt(liste).length; if (!n) return still || melde('Die Preise sind von heute.'); try { if (!still) melde('Preise werden geholt …', 60000); await S.frischePreise(liste); if (!still) melde('Die Preise sind aktuell.'); if (!$('#blatt').open && !/INPUT|SELECT/.test(document.activeElement?.tagName)) zeig(); } catch (e) { if (!still) melde(e.message); } }
-function ladeDatei(t, n) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function ladeDatei(t, n) { if (window.KartenduellApp) return window.KartenduellApp.sichern(n, t); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 function frageName(titel, wert, ok) { zeigBlatt(`<h2>${titel}</h2><label><span>Name</span><input id="wName" maxlength="40" value="${esc(wert)}"></label><div class="reihe"><button class="haupt" data-b="ok">Speichern</button><button data-b="zu">Abbrechen</button></div>`, { ok: () => { const n = $('#wName').value.trim(); if (n) { schliess(); ok(n); } } }); $('#wName').focus(); }
 const sicherFrage = (t, knopf, ok) => zeigBlatt(`<h2>${esc(t)}</h2><div class="reihe"><button class="weg" data-b="ok">${knopf}</button><button data-b="zu">Abbrechen</button></div>`, { ok: () => { schliess(); ok(); } });
 
@@ -152,7 +152,7 @@ const TUN = {
   scanLeer: () => sicherFrage('Alle gescannten Karten aus dieser Liste entfernen?', 'Liste leeren', () => { Z.scan = []; nachScan(); zeig(); }),
   vor: async el => { const n = el.dataset.n; $('#tippen').value = ''; $('#vorschlag').innerHTML = ''; try { const k = await S.nachName(n, Z.opt.set); if (!k) return melde('Nicht gefunden.'); Z.scan.push({ sid: neueId(), id: k.id, foil: false, n: 1, stand: 'ok', genau: !!Z.opt.set && k.set === Z.opt.set }); sichern('scan'); zeig(); } catch (e) { melde(e.message); } },
   sammelKarte: el => { const x = Z.sammlung[+el.dataset.i]; if (!x) return; const neu = () => { sichern('sammlung'); zeig(); }; karteBlatt(x, { neu, raus: () => { Z.sammlung.splice(Z.sammlung.indexOf(x), 1); neu(); }, extra: '<button data-b="inDeck">In ein Deck</button>', tun: { inDeck: () => zeigBlatt(`<h2>In welches Deck?</h2><div class="reihe">${Z.decks.map(d => `<button data-b="w" data-i="${d.id}">${esc(d.name)}</button>`).join('') || 'Leg zuerst ein Deck an.'}</div>`, { w: e => { const d = Z.decks.find(y => y.id === e.dataset.i); proDeck(d, { ...x, n: 1 }); sichern('decks'); schliess(); melde(`In „${d.name}“ gelegt.`); } }) } }); },
-  csvRaus: () => { ladeDatei(L.csvSchreiben(Z.sammlung, K), `kartenduell-${new Date().toLocaleDateString('sv')}.csv`); melde('CSV-Datei gespeichert.'); }, preiseNeu: () => preise(Z.sammlung),
+  csvRaus: () => { ladeDatei(L.csvSchreiben(Z.sammlung, K), `kartenduell-${new Date().toLocaleDateString('sv')}.csv`); if (!window.KartenduellApp) melde('CSV-Datei gespeichert.'); }, preiseNeu: () => preise(Z.sammlung),
   geh: el => zeig(el.dataset.z), deckNeu: () => frageName('Neues Deck', `Deck ${Z.decks.length + 1}`, n => { Z.deck = neuesDeck(n).id; sichern('decks'); zeig(null, true); }),
   deckAuf: el => { Z.deck = el.dataset.i; zeig(null, true); preise(aktDeck().karten, true); }, deckZu: () => { Z.deck = null; zeig(null, true); },
   deckScan: () => { Z.opt.ziel = Z.deck; sichern('opt'); zeig('scan'); }, deckSpielen: () => { Spiel.waehle(Z.deck); zeig('spielen'); },
@@ -172,6 +172,9 @@ $('#seite').addEventListener('change', e => { const t = e.target; if (t.id === '
 $('#datei').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 1e7) return melde('Die Datei ist zu groß (höchstens 10 MB).'); importPruefen(await f.text(), f.name); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && kam) kamZu(); });
 
+// Android-App: Zurück-Taste (true = hier erledigt) und Kamera aus, wenn die App in den Hintergrund geht
+window.appZurueck = () => { if ($('#blatt').open) schliess(); else if (!$('#kamera').hidden) kamZu(); else if (!$('#tisch').hidden) { Spiel.tischZu(); zeig('spielen'); } else if (Z.s === 'decks' && Z.deck) { Z.deck = null; zeig(null, true); } else if (Z.s !== 'scan') zeig('scan'); else return false; return true; };
+window.appWeg = () => { if (!$('#kamera').hidden) kamZu(); };
 blattStart();
 try {
   await S.ladeKarten(); [Z.scan, Z.sammlung, Z.decks] = await Promise.all([hol('scan', []), hol('sammlung', []), hol('decks', [])]); Object.assign(Z.opt, await hol('opt', {}));

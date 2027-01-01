@@ -103,7 +103,9 @@ function schieb(u, zone, unten) {
 
 // ---- Tisch zeichnen ----
 function zeigTisch() { $('#tisch').hidden = false; male(); wachBleiben(); }
-let wach; async function wachBleiben() { try { wach = await navigator.wakeLock?.request('screen'); } catch { /* nicht überall möglich */ } }
+const schlafen = () => { wach?.release?.(); window.KartenduellApp?.wach(false); };
+export const tischZu = () => { $('#tisch').hidden = true; schlafen(); };
+let wach; async function wachBleiben() { window.KartenduellApp?.wach(true); try { wach = await navigator.wakeLock?.request('screen'); } catch { /* nicht überall möglich */ } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#tisch').hidden) wachBleiben(); });
 const typ = c => { if (c.zu) return 'k'; const t = SF.vorn(K.get(c.id)?.typ || ''); return /Creature/.test(t) || (c.marke && !c.id && c.pt) ? 'k' : /Land/.test(t) ? 'l' : 'a'; };
 const FARBE = { W: '#b9a863', U: '#3b7cab', B: '#5b4c63', R: '#b04a33', G: '#3d7a4f' };
@@ -176,18 +178,18 @@ function menue() {
   zeigBlatt(`<h2>Menü</h2><div class="reihe"><button data-b="undo" ${rueck.length ? '' : 'disabled'}>Letzten Schritt zurück</button><button data-b="ent">Alles enttappen</button><button data-b="w20">Würfel W20</button><button data-b="w6">Würfel W6</button><button data-b="muenze">Münze werfen</button>${andere().length ? '<button data-b="hand">Ganze Hand zeigen</button>' : ''}<button data-b="mull">Mulligan</button>${P.host || P.allein ? '<button data-b="neu">Neue Partie</button>' : ''}<button data-b="raus">Zur App zurück</button><button class="weg" data-b="ende">Partie verlassen</button></div>${P.allein ? '' : `<p class="klein" style="margin-top:12px">Code der Partie: ${P.code}</p>`}`, {
     undo: () => { schliess(); const a = rueck.pop(); if (a) { P.S = JSON.parse(a); sage('nimmt den letzten Schritt zurück.'); zeigMich(); sichern(); male(); } }, ent: () => { schliess(); tu('enttappt alles.', T.enttappe); }, mull: mulligan,
     w20: () => wurf(`würfelt ${T.zufall(20) + 1} (W20).`), w6: () => wurf(`würfelt ${T.zufall(6) + 1} (W6).`), muenze: () => wurf(`wirft eine Münze: ${T.zufall(2) ? 'Kopf' : 'Zahl'}.`),
-    hand: () => { schliess(); sende({ t: 'zeig', ids: P.S.hand.map(c => c.id) }); sage('zeigt die ganze Hand.'); male(); }, neu: () => zeigBlatt('<h2>Neue Partie mit denselben Leuten?</h2><p>Alle bekommen eine neue Starthand.</p><div class="reihe"><button class="haupt" data-b="ok">Neu starten</button><button data-b="zu">Abbrechen</button></div>', { ok: los }), raus: () => { schliess(); $('#tisch').hidden = true; wach?.release?.(); app.zeig('spielen'); }, ende: verlassen });
+    hand: () => { schliess(); sende({ t: 'zeig', ids: P.S.hand.map(c => c.id) }); sage('zeigt die ganze Hand.'); male(); }, neu: () => zeigBlatt('<h2>Neue Partie mit denselben Leuten?</h2><p>Alle bekommen eine neue Starthand.</p><div class="reihe"><button class="haupt" data-b="ok">Neu starten</button><button data-b="zu">Abbrechen</button></div>', { ok: los }), raus: () => { schliess(); $('#tisch').hidden = true; schlafen(); app.zeig('spielen'); }, ende: verlassen });
 }
 const wurf = t => { schliess(); sage(t); melde(P.log.at(-1)); sichern(); male(); };
 function los() { schliess(); const id = Math.random().toString(36).slice(2, 10), reihe = T.mische([ich.pid, ...Object.keys(P.leute).filter(p => P.leute[p].da && P.leute[p].bereit)]); if (!P.allein && reihe.length < 2) return melde('Es ist noch niemand bereit.'); beginn(id, reihe, { nr: 0, i: 0 }); lage(); zeigMich(); }
-function verlassen() { zeigBlatt('<h2>Partie verlassen?</h2><p>Dein Spielfeld geht dabei verloren.</p><div class="reihe"><button class="weg" data-b="ok">Verlassen</button><button data-b="zu">Abbrechen</button></div>', { ok: () => { schliess(); netz?.zu(); netz = null; P = null; jetztSichern(); $('#tisch').hidden = true; wach?.release?.(); if (location.hash) history.replaceState(null, '', location.pathname); app.zeig('spielen', true); } }); }
+function verlassen() { zeigBlatt('<h2>Partie verlassen?</h2><p>Dein Spielfeld geht dabei verloren.</p><div class="reihe"><button class="weg" data-b="ok">Verlassen</button><button data-b="zu">Abbrechen</button></div>', { ok: () => { schliess(); netz?.zu(); netz = null; P = null; jetztSichern(); $('#tisch').hidden = true; schlafen(); if (location.hash) history.replaceState(null, '', location.pathname); app.zeig('spielen', true); } }); }
 const nameDa = () => { const n = $('#spName'); if (n) ich.name = n.value.trim().slice(0, 20); leg('ich', ich); if (!ich.name) { melde('Trag zuerst deinen Namen ein.'); n?.focus(); return false; } return true; };
 
 export const TUN = {
   eroeffnen: () => { if (!nameDa()) return; neueP(neuerCode(), true); verbinde(); sichern(); app.zeig(null, true); },
   beitreten: () => { const c = codeSauber($('#spCode').value); if (c.length !== 6) return melde('Der Code hat sechs Zeichen.'); if (!nameDa()) return; neueP(c, false); verbinde(); sichern(); app.zeig(null, true); },
   allein: () => { if (!spielbar(deck())) return; neueP('', true); P.allein = true; if ($('#spName')) ich.name = $('#spName').value.trim(); los(); },
-  teilen: async () => { const url = `${location.origin}${location.pathname}#${P.code}`, text = `Spiel mit mir Magic im Kartenduell. Code: ${P.code}`; if (navigator.share) try { return await navigator.share({ title: 'Kartenduell', text, url }); } catch (e) { if (e.name === 'AbortError') return; } melde(await kopier(url) ? 'Link kopiert.' : url, 6000); },
+  teilen: async () => { const url = `${location.origin}${location.pathname}#${P.code}`, text = `Spiel mit mir Magic im Kartenduell. Code: ${P.code}`; if (window.KartenduellApp) return window.KartenduellApp.teilen(`${text}\n${url}`); if (navigator.share) try { return await navigator.share({ title: 'Kartenduell', text, url }); } catch (e) { if (e.name === 'AbortError') return; } melde(await kopier(url) ? 'Link kopiert.' : url, 6000); },
   los, verlassen, tischAuf: zeigTisch, spMenue: menue, leben, bib: bibliothek, steine, ziehen: () => { if (P.S.lib.length) tu('zieht eine Karte.', S => T.zieh(S)); else melde('Die Bibliothek ist leer.'); },
   zoneAuf: e => { const z = e.dataset.z; zoneBlatt(T.ZONEN[z], () => P.S[z]); }, gegWahl: e => { gegner = e.dataset.p; male(); }, gegInfo: e => gegInfo(e.dataset.p),
   verlauf: () => zeigBlatt(`<h2>Verlauf</h2><div class="verlauf">${[...P.log].reverse().map(t => `<p>${esc(t)}</p>`).join('')}</div>`),
