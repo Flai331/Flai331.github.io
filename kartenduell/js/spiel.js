@@ -291,7 +291,7 @@ function beginn(id, reihe, zug) {
   effekt('start');
 }
 // Kartengitter zum Antippen: Karte groß mit Text, danach zurück zum vorherigen Blatt
-const gitterGross = ids => `<div class="gitter">${ids.map((i, n) => `<button data-b="gross" data-i="${n}">${kbild(i)}</button>`).join('')}</div>`;
+const gitterGross = ids => `<div class="gitter starthand">${ids.map((i, n) => `<button data-b="gross" data-i="${n}">${kbild(i)}</button>`).join('')}</div>`;
 function grossAuf(id, zurueck) { zeigBlatt(`<div class="gross">${kbild(id)}</div><h2>${esc(K.get(id)?.name || tx('Karte'))}</h2>${kartentext(id)}<div class="reihe"><button class="haupt" data-b="zu">${tx('Zurück')}</button></div>`, {}, () => { if (P?.S) zurueck(); }); }
 function starthandBlatt() {
   const ids = P.S.hand.map(c => c.id);
@@ -305,17 +305,17 @@ function mulliganBlatt() {
 function zeigtBlatt(name, ids) {
   zeigBlatt(`<h2>${tx('{name} zeigt dir', { name: esc(name) })}</h2>${gitterGross(ids)}<div class="reihe"><button class="haupt" data-b="zu">${tx('Gesehen')}</button></div>`, { gross: e => grossAuf(ids[+e.dataset.i], () => zeigtBlatt(name, ids)) });
 }
-function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; const p = P.reihe[z.i]; notiz(p === ich.pid && !ich.name ? tx('Du bist am Zug.') : tx('{name} ist am Zug.', { name: werIst(p) })); if (p === ich.pid && P.S) { if (P.comp) P.S.bf.forEach(c => { if (!c.eff?.schlaeft) c.tap = 0; }); else T.enttappe(P.S); if (!T.zieh(P.S) && P.comp) P.S.leer = 1; rueck = []; zeigMich(); melde(tx('Du bist dran: enttappt und eine Karte gezogen.')); navigator.vibrate?.(60); } sichern(); }
+function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; const p = P.reihe[z.i]; notiz(p === ich.pid && !ich.name ? tx('Du bist am Zug.') : tx('{name} ist am Zug.', { name: werIst(p) })); if (p === ich.pid && P.S) { if (P.comp) P.S.bf.forEach(c => { delete c.frei; if (!c.eff?.schlaeft) c.tap = 0; }); else T.enttappe(P.S); if (!T.zieh(P.S) && P.comp) P.S.leer = 1; rueck = []; zeigMich(); melde(tx('Du bist dran: enttappt und eine Karte gezogen.')); navigator.vibrate?.(60); } sichern(); }
 /** eigene Aktion: merken, ausführen, allen zeigen */
 function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); rechne(); if (P.comp) pub(); zeigMich(); stand2(); sichern(); male(); return r; }
 const wie = c => c.zu ? tx('eine verdeckte Karte') : c.name || K.get(c.id)?.name || tx('eine Karte'), OFFEN = ['bf', 'st', 'gy', 'ex', 'cz'];
 const WOHIN = { bf: tx('aufs Spielfeld'), st: tx('auf den Stapel'), hand: tx('auf die Hand'), gy: tx('auf den Friedhof'), ex: tx('ins Exil'), cz: tx('in die Kommandozone'), lib: tx('auf die Bibliothek') };
-function schieb(u, zone, unten) {
+function schieb(u, zone, unten, vorher) {
   const c = T.karte(P.S, u), [von] = T.wo(P.S, u); if (!c) return; const fremd = c.own !== ich.pid && !c.marke && zone !== 'bf' && zone !== 'st';
   if (fremd && !P.leute[c.own]?.da) return melde(tx('{name} ist gerade getrennt. Die Karte gehört dorthin zurück.', { name: werIst(c.own) }));
   const nm = OFFEN.includes(von) || OFFEN.includes(zone) ? wie(c) : tx('eine Karte'), ziel = zone === 'lib' && unten ? tx('unter die Bibliothek') : WOHIN[zone];
   if (zone === 'bf' || zone === 'st') delete c.zu;
-  const r = tu(tx('legt {karte} {ziel}.', { karte: nm, ziel }), S => { if (von === 'cz' && (zone === 'bf' || zone === 'st') && c.chef) S.steuer++; return T.bewege(S, u, zone, unten); });
+  const r = tu(tx('legt {karte} {ziel}.', { karte: nm, ziel }), S => { vorher?.(S); if (von === 'cz' && (zone === 'bf' || zone === 'st') && c.chef) S.steuer++; return T.bewege(S, u, zone, unten); });
   if (P.comp && (von === 'hand' || von === 'cz') && (zone === 'st' || zone === 'bf')) gegenzauber(u);
   if (r?.fremd && P.comp) { P.comp.bots[r.fremd]?.[zone].push(r.karte); rueck = []; nach(); }
   else if (r?.fremd) { sende({ t: 'zurueck', karte: { ...r.karte, tap: 0, m: {} }, zone, unten: !!unten }, r.fremd); rueck = []; }
@@ -353,23 +353,28 @@ function male() {
   const el = $('#tisch'), frei = () => { clearTimeout(druecken?.t); druecken = null; if (spaeter) { spaeter = false; male(); } };
   el.addEventListener('pointerdown', e => { const k = e.target.closest('.k'); if (!k || druecken) return; const d = druecken = { u: k.dataset.u, x: e.clientX, y: e.clientY }; d.t = setTimeout(() => { if (druecken !== d) return; frei(); navigator.vibrate?.(25); karteAuf(d.u); }, 430); });
   el.addEventListener('pointermove', e => { if (druecken && Math.hypot(e.clientX - druecken.x, e.clientY - druecken.y) > 10) frei(); });
-  el.addEventListener('pointerup', () => { const d = druecken; if (!d) return; frei(); const [z] = T.wo(P.S, d.u); if (z === 'bf') { const c = T.karte(P.S, d.u); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), () => { c.tap = c.tap ? 0 : 1; }); } else setTimeout(() => karteAuf(d.u)); });
+  el.addEventListener('pointerup', () => { const d = druecken; if (!d) return; frei(); const [z] = T.wo(P.S, d.u); if (z === 'bf') { const c = T.karte(P.S, d.u); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), () => { c.tap = c.tap ? 0 : 1; if (c.tap) c.frei = 1; else delete c.frei; }); } else setTimeout(() => karteAuf(d.u)); });
   el.addEventListener('pointercancel', frei); el.addEventListener('contextmenu', e => e.preventDefault());
 }
 const kopfKarte = c => { const k = K.get(c.id); return `<div class="gross">${c.zu ? '<span class="kb"></span>' : c.marke && !c.id ? `<span class="kb" style="background:${FARBE[c.farbe] || '#6b6f73'}"><i>${esc(c.name)}<br>${esc(c.pt)}</i></span>` : kbild(c.id, 'normal', c.rueck)}</div><h2>${esc(wie(c))}</h2>${k && !c.zu ? `<p class="klein">${mana(k.kosten)} ${esc(k.pt)}${c.eff || c.bis || c.dmg ? ` → ${esc(aktuell(c).replace(/<[^>]*>/g, ''))}` : ''}</p>` : ''}${c.zu ? '' : kartentext(c.id)}${c.notiz ? `<p>${tx('Notiz')}: ${esc(c.notiz)}</p>` : ''}`; };
 const zaehler = (n, a, w) => `<div class="zaehl"><span>${n}</span><button data-b="z" data-k="${a}" data-d="-1" aria-label="${n}: ${tx('weniger')}">−</button><b>${w || 0}</b><button data-b="z" data-k="${a}" data-d="1" aria-label="${n}: ${tx('mehr')}">+</button></div>`;
 function karteAuf(u, zurueck) {
+  $('#blatt').dataset.ab = Date.now() + 400;
   const c = T.karte(P.S, u), [z] = T.wo(P.S, u);
   if (!c && P.comp) { const p = Object.keys(P.comp.bots).find(p => T.karte(P.comp.bots[p], u)); if (p) botKarte(p, u); return; }
   if (!c) { const f = Object.values(P.leute).flatMap(l => l.pub ? OFFEN.flatMap(q => l.pub[q]) : []).find(x => x.u === u); if (f) zeigBlatt(kopfKarte(f)); return; }
   const k = K.get(c.id), zauber = k && /^(Instant|Sorcery)|(Instant|Sorcery)$/.test(SF.vorn(k.typ).split(' — ')[0]), feld = z === 'bf', kn = (b, t, kl = '') => `<button data-b="${b}" class="${kl}">${t}</button>`;
   const nach = (q, unten) => () => { schliess(); schieb(u, q, unten); zurueck?.(); };
-  const wahl = []; if (z !== 'bf') { if (zauber) wahl.push(kn('st', tx('Ausspielen (Stapel)'), 'haupt'), kn('bf', tx('Aufs Spielfeld'))); else wahl.push(kn('bf', z === 'hand' || z === 'cz' ? tx('Ausspielen') : tx('Aufs Spielfeld'), 'haupt')); if (z === 'hand') wahl.push(kn('zu', tx('Verdeckt ausspielen'))); }
-  if (z !== 'gy') wahl.push(kn('gy', z === 'st' ? tx('Erledigt, auf den Friedhof') : z === 'hand' ? tx('Abwerfen') : tx('Friedhof'), z === 'st' ? 'haupt' : '')); if (z !== 'hand') wahl.push(kn('hand', tx('Auf die Hand'))); if (z !== 'ex') wahl.push(kn('ex', tx('Exil'))); wahl.push(kn('oben', tx('Auf die Bibliothek')), kn('unten', tx('Unter die Bibliothek'))); if (c.chef && z !== 'cz') wahl.push(kn('cz', tx('Kommandozone')));
+  const wahl = []; if (z !== 'bf') { const aus = z === 'hand' || z === 'cz', sp = (ziel, t) => `<button data-b="spiel" data-z="${ziel}" class="haupt">${t}</button>`;
+    if (zauber) wahl.push(aus ? sp('st', tx('Ausspielen (Stapel)')) : kn('st', tx('Ausspielen (Stapel)'), 'haupt'), kn('bf', tx('Aufs Spielfeld'))); else wahl.push(aus ? sp('bf', tx('Ausspielen')) : kn('bf', tx('Aufs Spielfeld'), 'haupt')); if (z === 'hand') wahl.push(kn('zu', tx('Verdeckt ausspielen'))); }
+  if (z !== 'gy') wahl.push(kn('gy', z === 'st' ? tx('Erledigt, auf den Friedhof') : z === 'hand' ? tx('Abwerfen') : tx('Friedhof'), z === 'st' ? 'haupt' : '')); if (z !== 'hand') wahl.push(kn('hand', tx('Auf die Hand'))); if (z !== 'ex') wahl.push(kn('ex', tx('Exil'))); const mz1 = z === 'hand' && P.S.mull && P.S.hand.length > 7 - P.S.mull, bibKn = kn('oben', tx('Auf die Bibliothek')) + kn('unten', tx('Unter die Bibliothek'));
+  if (mz1) wahl.push(bibKn); else wahl.push(kn('mehr', tx('Mehr …'))); if (c.chef && z !== 'cz') wahl.push(kn('cz', tx('Kommandozone')));
   if (feld) { wahl.push(kn('kopie', tx('Kopie als Spielstein')), kn('notiz', tx('Notiz'))); if (k?.rueck) wahl.push(kn('dreh', tx('Umdrehen'))); if (c.zu) wahl.push(kn('auf', tx('Aufdecken'), 'haupt')); if (!P.comp) for (const p of andere()) if (P.leute[p].da) wahl.push(`<button data-b="geben" data-p="${p}">${tx('An {name} geben', { name: esc(P.leute[p].name) })}</button>`); }
   if (z === 'hand' && andere().length && !P.comp) wahl.push(kn('zeig', tx('Den anderen zeigen')));
   if (feld && P.comp && /Aura|Equipment/.test(k?.typ)) wahl.unshift(kn('an', tx('Anlegen an …'), 'haupt'));
   zeigBlatt(kopfKarte({ ...c, zu: 0 }) + (feld ? zaehler(tx('+1/+1-Marken'), 'plus', c.m.plus) + zaehler(tx('−1/−1-Marken'), 'minus', c.m.minus) + (/Planeswalker/.test(k?.typ) ? zaehler(tx('Loyalität'), 'treue', c.m.treue) : '') + zaehler(tx('Andere Marken'), 'marke', c.m.marke) : '') + `<div class="reihe">${wahl.join('')}</div>`, {
+    mehr: e => { e.outerHTML = bibKn; },
+    spiel: e => spielen(u, e.dataset.z, zurueck),
     bf: nach('bf'), st: nach('st'), gy: nach('gy'), ex: nach('ex'), hand: nach('hand'), cz: nach('cz'), oben: nach('lib'), unten: nach('lib', true),
     zu: () => { schliess(); tu(tx('spielt eine Karte verdeckt aus.'), S => { T.bewege(S, u, 'bf').karte.zu = 1; }); }, auf: () => { schliess(); delete c.zu; tu(tx('deckt {karte} auf.', { karte: wie(c) }), () => {}); },
     z: e => { const a = e.dataset.k, d = +e.dataset.d; tu(`${wie(c)}: ${{ plus: tx('+1/+1-Marke'), minus: tx('−1/−1-Marke'), treue: tx('Loyalität'), marke: tx('Marke') }[a]} ${d > 0 ? tx('dazu') : tx('weg')}.`, S => T.marke(S, u, a, d)); karteAuf(u, zurueck); },
@@ -379,6 +384,15 @@ function karteAuf(u, zurueck) {
     an: () => anlegen(u),
     zeig: () => { schliess(); sende({ t: 'zeig', ids: [c.id] }); sage(tx('zeigt {karte}.', { karte: wie(c) })); male(); },
   });
+}
+/** Aus Hand oder Kommandozone ausspielen: Mana bezahlen. Selbst getappte Länder zählen zuerst. */
+function spielen(u, ziel, zurueck) {
+  const c = T.karte(P.S, u), [von] = T.wo(P.S, u), k = K.get(c.id), steuer = von === 'cz' && c.chef ? 2 * P.S.steuer : 0;
+  const fertig = vorher => { schliess(); schieb(u, ziel, false, vorher); zurueck?.(); };
+  const zahle = S => { const frei = S.bf.filter(x => x.frei && x.tap); frei.forEach(x => { x.tap = 0; });
+    const ok = C.zahle(S, K, k?.kosten || '', steuer); frei.forEach(x => { if (ok && x.tap) delete x.frei; else x.tap = 1; }); return ok; };
+  if (zahle(structuredClone(P.S))) return fertig(zahle);
+  zeigBlatt(`<h2>${tx('Nicht genug Mana')}</h2><p>${mana(k?.kosten || '')}${steuer ? ` + ${steuer}` : ''}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Zurück')}</button><button data-b="trotzdem">${tx('Trotzdem ausspielen')}</button></div>`, { trotzdem: () => fertig() });
 }
 /** Aura oder Ausrüstung an eine Kreatur legen, damit der Computer die Werte mitrechnet */
 function anlegen(u) {

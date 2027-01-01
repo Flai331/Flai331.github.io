@@ -6,6 +6,7 @@ import * as Lesen from './lesen.js';
 import { starte as starteKamera } from './kamera.js';
 import * as Spiel from './spiel.js';
 import * as V from './ansicht.js';
+import * as AU from './autoui.js';
 import * as SA from './sammlung.js';
 import * as Leben from './leben.js';
 import { tx, ORT, SPRACHE, setzeSprache } from './i18n.js';
@@ -138,7 +139,7 @@ function seiteHilfe() {
   <div class="feld"><h2>${tx('Lebenszähler und Bilanz')}</h2><p>${tx('Unter „Spielen“ zählt ein Handy in der Tischmitte für bis zu acht Leute. Halte + oder −, dann zählt es schneller. Unter „Zähler“ stehen Commander-Schaden (ab 21 verloren), Gift (ab 10), Steuer, Erfahrung, Energie, Monarch und Initiative. „Startspieler“ lost aus, wer beginnt.')}</p><p>${tx('Wählst du beim Einrichten Decks, zählt das Spielende in deren Bilanz. Partien gegen den Computer zählen von selbst, zwischen Handys trägst du das Ergebnis im Menü am Tisch ein.')}</p><label class="hk"><input type="checkbox" id="effekteAn" ${effekteAn() ? 'checked' : ''}><span>${tx('Effekte (Feuer, Funken, Runen)')}</span></label></div>
   ${V.offlineFeld()}
   ${updateFeld()}
-  ${V.sicherungFeld()}
+  ${V.sicherungFeld()}${AU.feld()}
   <p class="klein">Kartenduell is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. ${tx('Kartenduell gehört nicht zu Scryfall oder zur Kartenkiste.')}</p>`;
 }
 
@@ -291,7 +292,7 @@ function frageName(titel, wert, ok) { zeigBlatt(`<h2>${titel}</h2><label><span>$
 const sicherFrage = (t, knopf, ok) => zeigBlatt(`<h2>${esc(t)}</h2><div class="reihe"><button class="weg" data-b="ok">${knopf}</button><button data-b="zu">${tx('Abbrechen')}</button></div>`, { ok: () => { schliess(); ok(); } });
 
 const TUN = {
-  ...V.TUN, ...Leben.TUN, sprache: el => setzeSprache(el.dataset.s), updateSuchen, teil: el => { Z.teil = el.dataset.t; zeig(null, true); },
+  ...V.TUN, ...AU.TUN, ...Leben.TUN, sprache: el => setzeSprache(el.dataset.s), updateSuchen, teil: el => { Z.teil = el.dataset.t; zeig(null, true); },
   kamAuf, kamZu, kamJetzt: () => kam?.jetzt(), importAuf, uebernehmen,
   noch: () => { const x = Z.scan.at(-1); if (x) { x.n++; nachScan(); melde(tx('{n} Stück gezählt.', { n: x.n }), 1200); } }, foil: () => { const x = Z.scan.at(-1); if (x) { x.foil = !x.foil; nachScan(); } }, raus: () => { Z.scan.pop(); kam?.nochmal(); nachScan(); },
   scanKarte: el => { const x = Z.scan.find(y => y.sid === el.dataset.i); if (!x || x.stand === 'liest') return; if (!x.id) return namenWahl(x); karteBlatt(x, { neu: nachScan, raus: () => { Z.scan.splice(Z.scan.indexOf(x), 1); nachScan(); }, extra: `<button data-b="falsch">${tx('Falsche Karte')}</button>`, tun: { falsch: () => namenWahl(x) } }); },
@@ -322,7 +323,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && kam
 // Android-App: Zurück-Taste (true = hier erledigt) und Kamera aus, wenn die App in den Hintergrund geht
 window.appZurueck = () => { if ($('#blatt').open) schliess(); else if (!$('#zaehler').hidden) { Leben.zu(); zeig('spielen'); } else if (!$('#kamera').hidden) kamZu(); else if (!$('#tisch').hidden) { Spiel.tischZu(); zeig('spielen'); } else if (Z.s === 'decks' && Z.deck) { Z.deck = null; zeig(null, true); } else if (Z.s !== 'scan') zeig('scan'); else return false; return true; };
 $('#sicherung').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) V.ladeSicherung(f); });
-window.appWeg = () => { if (!$('#kamera').hidden) kamZu(); };
+window.appWeg = () => { if (!$('#kamera').hidden) kamZu(); AU.weg(); };
 blattStart();
 if (SPRACHE !== 'de') { document.documentElement.lang = SPRACHE; for (const e of document.querySelectorAll('[data-tx]')) e.textContent = tx(e.dataset.tx); }
 const ansicht = { Z, sichern, zeig: () => zeig(), aktDeck, ladeDatei, format: R.formatVon };
@@ -334,6 +335,7 @@ try {
 V.start(ansicht);
 await B.lade().catch(() => {});
 await V.offlineStart().catch(() => {});
+await AU.start(ansicht).catch(() => {});
 await Spiel.start({ zeig, decks, sichtbar: () => Z.s === 'spielen' });
 await Leben.start({ zeig: () => zeig(), decks });
 updateHinweis();

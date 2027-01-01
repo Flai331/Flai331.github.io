@@ -10,7 +10,7 @@ export function zeigBlatt(html, tun = {}, zu) { const b = blatt(); b.tun = tun; 
 export const schliess = () => { if (blatt().open) blatt().close(); };
 export function blattStart() {
   const b = blatt();
-  b.addEventListener('click', e => { if (e.target === b) return schliess(); const k = e.target.closest('[data-b]'); if (!k || k.disabled) return; if (k.dataset.b === 'zu') return schliess(); b.tun[k.dataset.b]?.(k, e); });
+  b.addEventListener('click', e => { if (Date.now() < +b.dataset.ab) return; if (e.target === b) return schliess(); const k = e.target.closest('[data-b]'); if (!k || k.disabled) return; if (k.dataset.b === 'zu') return schliess(); b.tun[k.dataset.b]?.(k, e); });
   b.addEventListener('close', () => { const f = beimZu; beimZu = null; f?.(); });
 }
 /** Kartenbild mit Name darunter, falls das Bild nicht lädt */

@@ -150,7 +150,7 @@ async function sichernDatei() {
   const Z = app.Z, t = SI.schreibe({ sammlung: Z.sammlung, decks: Z.decks, opt: Z.opt, name: (await hol('ich', null))?.name, bilanz: await hol('bilanz', []) });
   app.ladeDatei(t, `kartenduell-sicherung-${new Date().toLocaleDateString('sv')}.json`, 'application/json'); if (!window.KartenduellApp) melde(tx('Sicherung gespeichert.'));
 }
-export async function ladeSicherung(datei) {
+export async function ladeSicherung(datei, danach) {
   if (datei.size > SI.MAX_BYTES) return melde(tx('Die Datei ist zu groß.'));
   let d; try { d = SI.lies(await datei.text()); } catch (e) { return melde(e.message, 8000); }
   const Z = app.Z;
@@ -160,6 +160,7 @@ export async function ladeSicherung(datei) {
       Z.sammlung = d.sammlung; Z.decks = d.decks; Z.deck = null; Z.opt = { set: '', auch: true, ziel: 'sammlung', ...d.opt }; start(app);
       if (Z.opt.ziel !== 'neu' && !Z.decks.some(x => x.id === Z.opt.ziel)) Z.opt.ziel = 'sammlung';
       await app.sichern('sammlung', 'decks', 'opt'); await leg('bilanz', d.bilanz); if (ich && d.name) await leg('ich', { ...ich, name: d.name });
+      await danach?.();
       location.reload();   // Spielname und Kartendaten werden beim Start geladen
     } });
 }

@@ -15,4 +15,7 @@ const tu = async (art, f) => {
   });
 };
 export const hol = async (k, sonst) => (await tu('readonly', s => s.get(k))) ?? sonst;
-export const leg = (k, v) => tu('readwrite', s => s.put(v, k));
+const hoerer = [];
+/** f(schluessel) nach jedem gespeicherten Wert */
+export const beiAenderung = f => hoerer.push(f);
+export const leg = (k, v) => tu('readwrite', s => s.put(v, k)).then(r => { for (const f of hoerer) f(k); return r; });

@@ -31,7 +31,7 @@ export function bewege(S, u, zone, unten) {
 /** Karte zu einem anderen Spieler geben (Kontrolle wechselt) */
 export function gib(S, u) { const [z, i] = wo(S, u); return z === 'bf' ? S.bf.splice(i, 1)[0] : null; }
 export function marke(S, u, art, d) { const c = karte(S, u); if (!c?.m) return; const n = Math.max(0, Math.min(999, (c.m[art] || 0) + d)); if (n) c.m[art] = n; else delete c.m[art]; }
-export const enttappe = S => S.bf.forEach(c => { c.tap = 0; });
+export const enttappe = S => S.bf.forEach(c => { c.tap = 0; delete c.frei; });
 export function mulligan(S) { S.lib.push(...S.hand.splice(0)); mische(S.lib); S.mull++; zieh(S, 7); }
 export function spielstein(S, x) { const c = { u: `${S.pid}-${++S.nr}`, id: x.id || '', name: x.name || '', pt: x.pt || '', farbe: x.farbe || '', foil: 0, own: S.pid, marke: 1, tap: 0, m: {} }; S.bf.push(c); return c; }
 export const muehle = (S, n) => S.gy.push(...S.lib.splice(0, n)) && n;
