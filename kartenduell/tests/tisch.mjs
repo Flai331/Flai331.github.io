@@ -1,0 +1,14 @@
+import as from 'node:assert';
+import * as T from '../js/tisch.js';
+const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
+const S = T.neu('ich', [{ id: A, n: 30, zone: 'main' }, { id: B, n: 1, zone: 'chef' }, { id: B, n: 4, zone: 'side' }], 40);
+const alle = () => Object.keys(T.ZONEN).reduce((a, z) => a + S[z].length, 0);
+as.deepEqual([S.hand.length, S.lib.length, S.cz.length, S.leben], [7, 23, 1, 40]);
+const h = S.hand[0].u; T.bewege(S, h, 'bf'); T.marke(S, h, 'plus', 2); S.bf[0].tap = 1; T.enttappe(S); as.equal(S.bf[0].tap, 0); T.bewege(S, h, 'gy'); as(!S.gy[0].m); as.equal(alle(), 31);
+T.bewege(S, S.hand[0].u, 'lib', true); as.equal(alle(), 31); T.mulligan(S); as.equal(S.hand.length, 7); as.equal(alle(), 31);
+const m = T.spielstein(S, { name: 'Soldat', pt: '1/1' }); as(T.bewege(S, m.u, 'gy').weg); as.equal(alle(), 31);
+S.bf.push({ u: 'du-3', id: B, own: 'du', tap: 0, m: {} }); as.equal(T.bewege(S, 'du-3', 'gy').fremd, 'du'); as.equal(alle(), 31);
+T.bewege(S, S.hand[0].u, 'bf'); S.bf[0].zu = 1; const o = T.offen(S), j = JSON.stringify(o); as.equal(typeof o.hand, 'number'); as.equal(o.bf[0].id, ''); for (const c of [...S.hand, ...S.lib]) as(!j.includes(`"${c.u}"`));
+as.deepEqual(T.sauber(JSON.parse(j)).leben, 40); const b = T.sauber({ leben: '<b>', bf: [{ u: 'x-1', own: 'x', id: '"><img>', marke: 1, name: 'a'.repeat(99) }, null, 5, { u: '<', own: 'x' }], chef: { '<a>': 3, du: 5 } }); as.equal(b.bf.length, 1); as.equal(b.bf[0].id, ''); as.equal(b.bf[0].name.length, 40); as.deepEqual(b.chef, { du: 5 }); as.equal(T.sauber(null), null);
+const z = [0, 0, 0]; for (let i = 0; i < 3000; i++) z[T.mische([0, 1, 2])[0]]++; as(z.every(x => x > 850 && x < 1150));
+console.log('Spieltisch in Ordnung');

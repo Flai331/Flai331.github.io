@@ -1,0 +1,185 @@
+import { hol, leg } from './speicher.js';
+import * as S from './scryfall.js';
+import * as L from './listen.js';
+import * as Lesen from './lesen.js';
+import { starte as starteKamera } from './kamera.js';
+import * as Spiel from './spiel.js';
+import { $, esc, melde, zeigBlatt, schliess, blattStart, kbild, mana, mz, kopier } from './ui.js';
+
+const Z = { s: 'scan', deck: null, such: '', sort: 'name', scan: [], sammlung: [], decks: [], opt: { set: '', auch: true, ziel: 'sammlung' } };
+export const decks = () => Z.decks;
+const K = S.karten, neueId = () => Math.random().toString(36).slice(2, 10);
+const sichere = { scan: () => leg('scan', Z.scan), sammlung: () => leg('sammlung', Z.sammlung), decks: () => leg('decks', Z.decks), opt: () => leg('opt', Z.opt) };
+const sichern = (...w) => Promise.all(w.map(x => sichere[x]())).catch(() => melde('Speichern hat nicht geklappt. Ist der Speicher des Handys voll?'));
+const zahl = l => l.reduce((a, x) => a + x.n, 0);
+const name = k => k?.druck || k?.name || 'Unbekannte Karte';
+const set = k => k ? `${esc(k.setName)} · ${esc(k.set.toUpperCase())} ${esc(k.nr)}` : '';
+const werte = l => { const w = S.wert(l); return `<div class="wert"><div><b>${S.euro(w.summe)}</b>Wert</div><div><b>${zahl(l).toLocaleString('de-DE')}</b>Karten</div>${w.ohne ? `<div><b>${w.ohne}</b>ohne Preis</div>` : ''}</div>`; };
+
+// ---- Listen ändern ----
+function dazu(liste, x, n = x.n) { const g = liste.find(y => y.id === x.id && !!y.foil === !!x.foil && (y.zone || '') === (x.zone || '') && (y.lang || '') === (x.lang || '') && (y.zustand || '') === (x.zustand || '')); if (g) g.n += n; else liste.push({ ...x, n }); }
+const proDeck = (d, x) => dazu(d.karten, { id: x.id, foil: !!x.foil, zone: x.zone || 'main', n: x.n });
+const proSammlung = x => dazu(Z.sammlung, { id: x.id, foil: !!x.foil, lang: x.lang || '', zustand: x.zustand || '', n: x.n });
+function neuesDeck(n) { const d = { id: neueId(), name: n || `Deck ${Z.decks.length + 1}`, karten: [], am: Date.now() }; Z.decks.unshift(d); return d; }
+
+// ---- Ansichten ----
+const SEITEN = { scan: seiteScan, sammlung: seiteSammlung, decks: () => Z.deck ? seiteDeck() : seiteDecks(), spielen: Spiel.seite, hilfe: seiteHilfe };
+export function zeig(s, oben) { if (s && s !== Z.s) { Z.s = s; oben = true; } $('#seite').innerHTML = SEITEN[Z.s](); document.querySelectorAll('#leiste button').forEach(b => { const j = b.dataset.s === Z.s; b.classList.toggle('jetzt', j); j ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); if (oben) $('#seite').scrollTop = 0; }
+
+function zielWahl() {
+  return `<label><span>Die Karten kommen in</span><select id="ziel"><option value="sammlung">Meine Sammlung</option><option value="neu">Neues Deck</option>${Z.decks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`.replace(`value="${Z.opt.ziel}"`, `value="${Z.opt.ziel}" selected`)
+    + (Z.opt.ziel === 'sammlung' ? '' : `<label class="hk"><input type="checkbox" id="auch" ${Z.opt.auch ? 'checked' : ''}><span>Auch in die Sammlung legen</span></label>`);
+}
+function seiteScan() {
+  const gut = Z.scan.filter(x => x.id), offen = Z.scan.length - gut.length;
+  return `<h1>Karten scannen</h1><div class="feld">${zielWahl()}<div class="reihe"><button class="haupt" data-a="kamAuf">Kamera starten</button></div><p class="klein" style="margin:10px 0 0">Leg eine Karte nach der anderen in den Rahmen. Die App löst selbst aus, sobald die Karte ruhig liegt.</p></div>
+  <div class="feld"><label><span>Oder Kartennamen eintippen</span><input id="tippen" autocomplete="off" autocapitalize="words" placeholder="z. B. Serra Angel"></label><div id="vorschlag" class="reihe"></div><button data-a="importAuf">Liste oder CSV-Datei einlesen</button></div>
+  ${Z.scan.length ? `<div class="feld"><h2>Gescannt</h2>${werte(gut)}${offen ? `<p class="schlecht">${mz(offen, 'Karte braucht', 'Karten brauchen')} noch deine Auswahl.</p>` : ''}<div>${[...Z.scan].reverse().map(scanZeile).join('')}</div><div class="reihe" style="margin-top:12px"><button class="haupt" data-a="uebernehmen" ${gut.length ? '' : 'disabled'}>${mz(zahl(gut), 'Karte', 'Karten')} übernehmen</button><button class="weg" data-a="scanLeer">Liste leeren</button></div></div>` : ''}`;
+}
+const scanZeile = x => { const k = K.get(x.id); return `<div class="zeile">${k ? kbild(x.id, 'small') : x.bild ? `<span class="kb"><img alt="" src="${x.bild}"></span>` : kbild('', 'small', 0, '?')}<button class="txt" data-a="scanKarte" data-i="${x.sid}">${k ? esc(name(k)) : x.stand === 'liest' ? 'Wird gelesen …' : x.stand === 'fehler' ? 'Nicht abgeglichen, antippen' : 'Welche Karte ist das?'}<small>${k ? set(k) + (x.foil ? ' · Foil' : '') + (x.genau === false ? ' · Druck bitte prüfen' : '') : esc(x.hinweis || (x.gelesen ? `gelesen: ${x.gelesen}` : ''))}</small></button><span class="preis">${x.n} × ${k ? S.euro(S.preis(x.id, x.foil)) : ''}</span></div>`; };
+
+function gefiltert() {
+  const s = Z.such.trim().toLowerCase(), l = Z.sammlung.filter(x => { const k = K.get(x.id); return !s || [k?.name, k?.druck, k?.typ, k?.set, k?.setName].some(t => t?.toLowerCase().includes(s)); });
+  const f = { name: (a, b) => name(K.get(a.id)).localeCompare(name(K.get(b.id)), 'de'), preis: (a, b) => (S.preis(b.id, b.foil) || 0) - (S.preis(a.id, a.foil) || 0), neu: () => 0 }[Z.sort];
+  return Z.sort === 'neu' ? [...l].reverse() : [...l].sort(f);
+}
+const gitter = l => l.slice(0, 300).map(x => `<button data-a="sammelKarte" data-i="${Z.sammlung.indexOf(x)}">${kbild(x.id, 'small')}<b>${x.n}×</b> ${esc(name(K.get(x.id)))}${x.foil ? ' (Foil)' : ''}<br>${S.euro(S.preis(x.id, x.foil))}</button>`).join('') + (l.length > 300 ? `<p class="klein">Hier stehen die ersten 300 von ${l.length}. Suche, um den Rest zu sehen.</p>` : '');
+function seiteSammlung() {
+  return `<h1>Meine Sammlung</h1>${Z.sammlung.length ? `${werte(Z.sammlung)}<div class="feld"><label><span>Suchen</span><input id="suche" type="search" value="${esc(Z.such)}" placeholder="Name, Typ oder Set"></label><label><span>Sortieren</span><select id="sort"><option value="name">Nach Name</option><option value="preis">Teuerste zuerst</option><option value="neu">Neueste zuerst</option></select></label><div class="reihe"><button data-a="importAuf">Einlesen</button><button data-a="csvRaus">Als CSV sichern</button><button data-a="preiseNeu">Preise erneuern</button></div></div><div class="gitter" id="gitter">${gitter(gefiltert())}</div>`.replace(`value="${Z.sort}"`, `value="${Z.sort}" selected`)
+    : '<div class="feld"><p>Hier ist noch nichts drin. Scanne deine Karten oder lies eine CSV-Datei aus der Kartenkiste, aus Moxfield oder ManaBox ein.</p><div class="reihe"><button class="haupt" data-a="geh" data-z="scan">Karten scannen</button><button data-a="importAuf">CSV-Datei einlesen</button></div></div>'}`;
+}
+function seiteDecks() {
+  return `<h1>Meine Decks</h1><div class="reihe" style="margin-bottom:12px"><button class="haupt" data-a="deckNeu">Neues Deck</button><button data-a="importAuf">Liste einlesen</button></div>${Z.decks.map(d => { const erste = d.karten.find(x => x.zone === 'chef') || d.karten.find(x => !/Land/.test(K.get(x.id)?.typ || 'Land')) || d.karten[0]; return `<button class="feld" style="width:100%;text-align:start" data-a="deckAuf" data-i="${d.id}"><span class="zeile" style="padding:0">${erste ? kbild(erste.id, 'small') : kbild('', 'small', 0, 'leer')}<span class="txt">${esc(d.name)}<small>${mz(zahl(d.karten), 'Karte', 'Karten')}</small></span><span class="preis">${S.euro(S.wert(d.karten).summe)}</span></span></button>`; }).join('') || '<p class="klein">Noch kein Deck. Leg eins an oder scanne direkt in ein neues Deck.</p>'}`;
+}
+const GRUPPEN = [['Kreaturen', /Creature/], ['Planeswalker', /Planeswalker/], ['Länder', /Land/], ['Artefakte', /Artifact/], ['Verzauberungen', /Enchantment/], ['Spontanzauber', /Instant/], ['Hexereien', /Sorcery/], ['Andere', /./]];
+const aktDeck = () => Z.decks.find(d => d.id === Z.deck);
+function seiteDeck() {
+  const d = aktDeck(); if (!d) { Z.deck = null; return seiteDecks(); }
+  const haupt = d.karten.filter(x => x.zone !== 'side'), chef = d.karten.filter(x => x.zone === 'chef'), side = d.karten.filter(x => x.zone === 'side'), rest = d.karten.filter(x => x.zone === 'main');
+  const teile = [['Kommandeur', chef], ...GRUPPEN.map(([n, r], i) => [n, rest.filter(x => GRUPPEN.findIndex(g => g[1].test(S.vorn(K.get(x.id)?.typ) || 'x')) === i)]), ['Sideboard', side]].filter(t => t[1].length);
+  const kurve = Array(8).fill(0); for (const x of haupt) { const k = K.get(x.id); if (k && !/Land/.test(S.vorn(k.typ))) kurve[Math.min(7, Math.floor(k.mw))] += x.n; } const mx = Math.max(1, ...kurve);
+  const zeile = x => { const k = K.get(x.id); return `<div class="zeile">${kbild(x.id, 'small')}<button class="txt" data-a="deckKarte" data-i="${d.karten.indexOf(x)}">${esc(name(k))} <span>${mana(k?.kosten)}</span><small>${set(k)}${x.foil ? ' · Foil' : ''}</small></button><span class="preis">${x.n} × ${S.euro(S.preis(x.id, x.foil))}</span></div>`; };
+  return `<div class="reihe" style="margin-bottom:12px"><button data-a="deckZu" style="flex:none">Alle Decks</button></div><h1>${esc(d.name)}</h1>${werte(d.karten)}<div class="reihe" style="margin-bottom:12px"><button class="haupt" data-a="deckSpielen" ${haupt.length ? '' : 'disabled'}>Damit spielen</button><button data-a="deckScan">Karten scannen</button><button data-a="deckMehr">Mehr</button></div>
+  ${haupt.length ? `<div class="feld"><h2>Manakosten</h2><div class="kurve">${kurve.map((n, i) => `<div>${n || ''}<i style="height:${n / mx * 46}px"></i></div>`).join('')}</div><div class="kurve" style="height:auto;margin:0">${kurve.map((_, i) => `<div>${i}${i === 7 ? '+' : ''}</div>`).join('')}</div></div>` : ''}
+  ${teile.map(([n, l]) => `<div class="feld"><h2>${n} (${zahl(l)})</h2>${l.sort((a, b) => (K.get(a.id)?.mw || 0) - (K.get(b.id)?.mw || 0) || name(K.get(a.id)).localeCompare(name(K.get(b.id)), 'de')).map(zeile).join('')}</div>`).join('') || '<div class="feld">Noch keine Karten. Tippe auf „Karten scannen“.</div>'}`;
+}
+function seiteHilfe() {
+  return `<h1>Hilfe</h1><div class="feld"><h2>Decks einscannen</h2><p>Wähle unter „Scannen“, in welches Deck die Karten sollen, und starte die Kamera. Ein einfarbiger Untergrund und gutes Licht helfen. Liegt eine Karte mehrmals im Deck, tippe auf „Noch eine“.</p><p>Beim Übernehmen kannst du jede Karte prüfen und einen anderen Druck wählen, denn davon hängt der Preis ab.</p></div>
+  <div class="feld"><h2>Aus der Kartenkiste übernehmen</h2><p>Öffne dort in der Sammlung „Import und Export“ und speichere die CSV-Datei. Wähle sie hier unter „Liste oder CSV-Datei einlesen“ aus. Decks holst du dort mit „Deckliste kopieren“ und fügst den Text hier ein. Dateien von Moxfield und ManaBox gehen genauso.</p></div>
+  <div class="feld"><h2>Gegeneinander spielen</h2><p>Einer tippt unter „Spielen“ auf „Partie eröffnen“ und gibt den Code oder den Link weiter. Die anderen treten damit bei. Bis zu vier Leute passen an einen Tisch.</p><p>Der Tisch funktioniert wie ein echter: Ihr legt, tappt und zählt selbst und achtet selbst auf die Regeln. Deshalb gehen alle Karten, die es gibt. Kurz tippen tappt eine Karte, lange drücken zeigt sie groß mit allen Aktionen.</p></div>
+  <div class="feld"><h2>Preise und Daten</h2><p>Kartendaten, Bilder und Preise kommen von Scryfall. Die Preise in Euro sind die von Cardmarket und ändern sich einmal am Tag. Sie sind ein Anhaltspunkt, der Zustand deiner Karte zählt nicht mit.</p><p>Sammlung und Decks liegen nur in diesem Browser. Sichere die Sammlung ab und zu als CSV und kopiere deine Decklisten.</p></div>
+  <p class="klein">Kartenduell is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Kartenduell gehört nicht zu Scryfall oder zur Kartenkiste.</p>`;
+}
+
+// ---- Scannen ----
+let kam = null;
+async function kamAuf() {
+  const el = $('#kamera'); el.hidden = false; kamStand(); $('#kamSagt').textContent = 'Kamera startet …';
+  Lesen.bereit().catch(() => melde('Die Texterkennung ließ sich nicht laden. Prüfe das Internet.')); Lesen.holeNamen().catch(e => melde(e.message));
+  try { const k = await starteKamera(el, { sagt: t => { const p = $('#kamSagt'); if (p.textContent !== t) p.textContent = t; }, bild: neuesBild }); if (el.hidden) k.stopp(); else kam = k; } catch (e) { kamZu(); zeigBlatt(`<h2>Kamera geht nicht</h2><p>${esc(e.message)}</p><div class="reihe"><button class="haupt" data-b="zu">Alles klar</button></div>`); }
+}
+function kamZu() { kam?.stopp(); kam = null; $('#kamera').hidden = true; zeig(); }
+function kamStand() {
+  $('#kamZahl').textContent = mz(zahl(Z.scan), 'Karte', 'Karten'); const x = Z.scan.at(-1);
+  $('#kamLetzte').innerHTML = x ? scanZeile(x) + `<div class="reihe" style="margin-bottom:8px"><button data-a="noch">Noch eine</button><button data-a="foil" class="${x.foil ? 'an' : ''}">Foil</button><button class="weg" data-a="raus">Entfernen</button></div>` : '';
+}
+const nachScan = () => { sichern('scan'); if (!$('#kamera').hidden) kamStand(); else if (Z.s === 'scan' && document.activeElement?.id !== 'tippen') zeig(); };
+async function neuesBild(bild) {
+  const t = document.createElement('canvas'); t.width = 126; t.height = 176; t.getContext('2d').drawImage(bild, 0, 0, 126, 176);
+  const x = { sid: neueId(), id: null, foil: false, n: 1, stand: 'liest', bild: t.toDataURL('image/jpeg', .7) }; Z.scan.push(x); nachScan();
+  try {
+    const r = await Lesen.erkenne(bild, Z.opt.set); if (x.id) return;
+    x.gelesen = r.gelesen; x.vorschlaege = r.vorschlaege;
+    if (r.karte) { x.id = r.karte.id; x.genau = r.genau; x.stand = 'ok'; if (!r.karte.normalOk) x.foil = true; } else x.stand = 'pruefen';
+  } catch (e) { x.stand = 'fehler'; x.hinweis = e.message; }
+  nachScan();
+}
+async function druckWahl(x, fertig) {
+  const k = K.get(x.id), b = zeigBlatt(`<h2>${esc(name(k))}</h2><p>Scryfall sucht die Drucke …</p>`);
+  try {
+    const l = await S.drucke(k.name, Z.opt.set && /Basic Land/.test(k.typ) ? Z.opt.set : ''); if (!b.isConnected || !$('#blatt').open) return;
+    zeigBlatt(`<h2>Welcher Druck ist es?</h2><p class="klein">Set und Nummer stehen unten links auf der Karte.</p><div class="gitter">${l.map(p => `<button data-b="w" data-i="${p.id}">${kbild(p.id, 'small')}${set(p)}<br>${S.euro(S.preis(p.id, x.foil))}</button>`).join('')}</div>`, { w: el => { x.id = el.dataset.i; x.genau = true; schliess(); fertig(); } });
+  } catch (e) { melde(e.message); schliess(); }
+}
+function namenWahl(x) {
+  zeigBlatt(`<h2>Welche Karte ist das?</h2>${x.bild ? `<div class="gross"><span class="kb"><img alt="Gescannte Karte" src="${x.bild}"></span></div>` : ''}<div class="reihe">${(x.vorschlaege || []).map(n => `<button data-b="w" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div><label style="margin-top:12px"><span>Name, auch auf Deutsch</span><input id="wName" autocomplete="off"></label><div class="reihe"><button class="haupt" data-b="such">Suchen</button><button class="weg" data-b="raus">Entfernen</button></div>`, {
+    w: el => nimm(el.dataset.n), such: async () => { const t = $('#wName').value; if (!t.trim()) return; try { const k = await S.unscharf(t); k ? setz(k) : melde('Dazu kennt Scryfall keine Karte.'); } catch (e) { melde(e.message); } },
+    raus: () => { Z.scan.splice(Z.scan.indexOf(x), 1); schliess(); nachScan(); },
+  });
+  const setz = k => { x.id = k.id; x.genau = !!Z.opt.set && k.set === Z.opt.set; x.stand = 'ok'; schliess(); nachScan(); };
+  const nimm = async n => { try { const k = await S.nachName(n, Z.opt.set); k ? setz(k) : melde('Nicht gefunden.'); } catch (e) { melde(e.message); } };
+}
+function karteBlatt(x, o) {   // gemeinsames Blatt für Scan, Sammlung und Deck
+  const mal = () => {
+    const k = K.get(x.id); zeigBlatt(`<div class="gross">${kbild(x.id)}</div><h2>${esc(name(k))}</h2><p class="klein">${set(k)}<br>${esc(k?.typ)} ${mana(k?.kosten)}</p><p class="regel">${mana(k?.text)}</p><div class="zaehl"><span>Anzahl</span><button data-b="minus" aria-label="Weniger">−</button><b>${x.n}</b><button data-b="plus" aria-label="Mehr">+</button></div><p>Preis je Karte: <b>${S.euro(S.preis(x.id, x.foil))}</b></p><div class="reihe"><button data-b="foil" class="${x.foil ? 'an' : ''}">Foil ${x.foil ? 'an' : 'aus'}</button><button data-b="druck">Anderer Druck</button>${o.extra || ''}<button class="weg" data-b="raus">Entfernen</button></div>`, {
+      minus: () => { if (x.n > 1) { x.n--; o.neu(); mal(); } }, plus: () => { x.n++; o.neu(); mal(); }, foil: () => { x.foil = !x.foil; o.neu(); mal(); }, druck: () => druckWahl(x, () => { o.neu(); karteBlatt(x, o); }),
+      raus: () => { o.raus(); schliess(); }, ...(o.tun || {}) });
+  }; mal();
+}
+function uebernehmen() {
+  const gut = Z.scan.filter(x => x.id); if (!gut.length) return; let d = null;
+  if (Z.opt.ziel !== 'sammlung') { d = Z.decks.find(y => y.id === Z.opt.ziel) || neuesDeck(); for (const x of gut) proDeck(d, x); Z.opt.ziel = d.id; }
+  if (!d || Z.opt.auch) for (const x of gut) proSammlung(x);
+  const sets = {}; for (const x of gut) if (x.genau) sets[K.get(x.id).set] = (sets[K.get(x.id).set] || 0) + 1; const s = Object.entries(sets).sort((a, b) => b[1] - a[1])[0]; if (s) Z.opt.set = s[0];   // nächste unklare Drucke zuerst in diesem Set suchen
+  Z.scan = Z.scan.filter(x => !x.id); sichern('scan', 'sammlung', 'decks', 'opt'); melde(`${mz(zahl(gut), 'Karte', 'Karten')} ${d ? `in „${d.name}“` : 'in die Sammlung'} gelegt.`);
+  if (d) { Z.deck = d.id; zeig('decks', true); } else zeig('sammlung', true);
+}
+
+// ---- Einlesen ----
+function importAuf() {
+  zeigBlatt(`<h2>Liste oder CSV-Datei einlesen</h2><p class="klein">Geht mit der Kartenkiste, Moxfield, ManaBox und einfachen Decklisten.</p><div class="reihe"><button class="haupt" data-b="datei">CSV-Datei auswählen</button></div><label style="margin-top:14px"><span>Oder Liste einfügen</span><textarea id="wText" rows="6" placeholder="4 Savannah Lions&#10;17 Plains"></textarea></label><div class="reihe"><button data-b="text">Liste prüfen</button></div>`, { datei: () => $('#datei').click(), text: () => importPruefen($('#wText').value, '') });
+}
+async function importPruefen(text, datei) {
+  const { zeilen, schlecht } = L.listeLesen(text); if (!zeilen.length) return melde('Darin habe ich keine Karten gefunden.');
+  if (zeilen.length > 20000) return melde('Die Datei ist zu groß (höchstens 20.000 Zeilen).');
+  zeigBlatt(`<h2>Scryfall gleicht ab</h2><p id="wStand">${mz(zeilen.length, 'Zeile', 'Zeilen')} …</p>`); let treffer;
+  try { treffer = await S.gleicheAb(zeilen, (n, g) => { const p = $('#wStand'); if (p) p.textContent = `${n} von ${g} Karten …`; }); } catch (e) { melde(e.message); return schliess(); }
+  if (!$('#blatt').open) return;
+  const gut = [], fehlt = [...schlecht]; zeilen.forEach((z, i) => treffer[i] ? gut.push({ id: treffer[i].id, n: z.n, foil: z.foil, lang: z.lang, zustand: z.zustand, zone: z.zone }) : fehlt.push(`${z.n} ${z.name} ${z.set.toUpperCase()} ${z.nr}`.trim()));
+  const alsDeck = zahl(gut) <= 130 && !/kartenkiste|collection|sammlung|manabox/i.test(datei), wohin = alsDeck ? 'neu' : 'sammlung';
+  zeigBlatt(`<h2>${mz(zahl(gut), 'Karte', 'Karten')} gefunden</h2>${werte(gut)}${fehlt.length ? `<p class="schlecht">${mz(fehlt.length, 'Zeile', 'Zeilen')} nicht erkannt:</p><p class="klein">${fehlt.slice(0, 20).map(esc).join('<br>')}${fehlt.length > 20 ? `<br>und ${fehlt.length - 20} weitere` : ''}</p>` : ''}<label><span>Hinzufügen zu</span><select id="wZiel"><option value="sammlung">Meine Sammlung</option><option value="neu">Neues Deck</option>${Z.decks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label><label><span>Name für ein neues Deck</span><input id="wName" value="${esc(datei.replace(/\.[a-z]+$/i, '') || `Deck ${Z.decks.length + 1}`)}"></label><div class="reihe"><button class="haupt" data-b="ok" ${gut.length ? '' : 'disabled'}>Hinzufügen</button><button data-b="zu">Abbrechen</button></div>`.replace(`value="${wohin}"`, `value="${wohin}" selected`), {
+    ok: () => { const w = $('#wZiel').value; if (w === 'sammlung') gut.forEach(proSammlung); else { const d = Z.decks.find(y => y.id === w) || neuesDeck($('#wName').value.trim()); gut.forEach(x => proDeck(d, x)); Z.deck = d.id; } sichern('sammlung', 'decks'); schliess(); melde(`${mz(zahl(gut), 'Karte', 'Karten')} hinzugefügt.`); zeig(w === 'sammlung' ? 'sammlung' : 'decks', true); } });
+}
+async function preise(liste, still) { const n = S.alt(liste).length; if (!n) return still || melde('Die Preise sind von heute.'); try { if (!still) melde('Preise werden geholt …', 60000); await S.frischePreise(liste); if (!still) melde('Die Preise sind aktuell.'); if (!$('#blatt').open && !/INPUT|SELECT/.test(document.activeElement?.tagName)) zeig(); } catch (e) { if (!still) melde(e.message); } }
+function ladeDatei(t, n) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function frageName(titel, wert, ok) { zeigBlatt(`<h2>${titel}</h2><label><span>Name</span><input id="wName" maxlength="40" value="${esc(wert)}"></label><div class="reihe"><button class="haupt" data-b="ok">Speichern</button><button data-b="zu">Abbrechen</button></div>`, { ok: () => { const n = $('#wName').value.trim(); if (n) { schliess(); ok(n); } } }); $('#wName').focus(); }
+const sicherFrage = (t, knopf, ok) => zeigBlatt(`<h2>${esc(t)}</h2><div class="reihe"><button class="weg" data-b="ok">${knopf}</button><button data-b="zu">Abbrechen</button></div>`, { ok: () => { schliess(); ok(); } });
+
+const TUN = {
+  kamAuf, kamZu, kamJetzt: () => kam?.jetzt(), importAuf, uebernehmen,
+  noch: () => { const x = Z.scan.at(-1); if (x) { x.n++; nachScan(); melde(`${x.n} Stück gezählt.`, 1200); } }, foil: () => { const x = Z.scan.at(-1); if (x) { x.foil = !x.foil; nachScan(); } }, raus: () => { Z.scan.pop(); kam?.nochmal(); nachScan(); },
+  scanKarte: el => { const x = Z.scan.find(y => y.sid === el.dataset.i); if (!x || x.stand === 'liest') return; if (!x.id) return namenWahl(x); karteBlatt(x, { neu: nachScan, raus: () => { Z.scan.splice(Z.scan.indexOf(x), 1); nachScan(); }, extra: '<button data-b="falsch">Falsche Karte</button>', tun: { falsch: () => namenWahl(x) } }); },
+  scanLeer: () => sicherFrage('Alle gescannten Karten aus dieser Liste entfernen?', 'Liste leeren', () => { Z.scan = []; nachScan(); zeig(); }),
+  vor: async el => { const n = el.dataset.n; $('#tippen').value = ''; $('#vorschlag').innerHTML = ''; try { const k = await S.nachName(n, Z.opt.set); if (!k) return melde('Nicht gefunden.'); Z.scan.push({ sid: neueId(), id: k.id, foil: false, n: 1, stand: 'ok', genau: !!Z.opt.set && k.set === Z.opt.set }); sichern('scan'); zeig(); } catch (e) { melde(e.message); } },
+  sammelKarte: el => { const x = Z.sammlung[+el.dataset.i]; if (!x) return; const neu = () => { sichern('sammlung'); zeig(); }; karteBlatt(x, { neu, raus: () => { Z.sammlung.splice(Z.sammlung.indexOf(x), 1); neu(); }, extra: '<button data-b="inDeck">In ein Deck</button>', tun: { inDeck: () => zeigBlatt(`<h2>In welches Deck?</h2><div class="reihe">${Z.decks.map(d => `<button data-b="w" data-i="${d.id}">${esc(d.name)}</button>`).join('') || 'Leg zuerst ein Deck an.'}</div>`, { w: e => { const d = Z.decks.find(y => y.id === e.dataset.i); proDeck(d, { ...x, n: 1 }); sichern('decks'); schliess(); melde(`In „${d.name}“ gelegt.`); } }) } }); },
+  csvRaus: () => { ladeDatei(L.csvSchreiben(Z.sammlung, K), `kartenduell-${new Date().toLocaleDateString('sv')}.csv`); melde('CSV-Datei gespeichert.'); }, preiseNeu: () => preise(Z.sammlung),
+  geh: el => zeig(el.dataset.z), deckNeu: () => frageName('Neues Deck', `Deck ${Z.decks.length + 1}`, n => { Z.deck = neuesDeck(n).id; sichern('decks'); zeig(null, true); }),
+  deckAuf: el => { Z.deck = el.dataset.i; zeig(null, true); preise(aktDeck().karten, true); }, deckZu: () => { Z.deck = null; zeig(null, true); },
+  deckScan: () => { Z.opt.ziel = Z.deck; sichern('opt'); zeig('scan'); }, deckSpielen: () => { Spiel.waehle(Z.deck); zeig('spielen'); },
+  deckKarte: el => { const d = aktDeck(), x = d.karten[+el.dataset.i]; if (!x) return; const neu = () => { sichern('decks'); zeig(); }, nach = z => () => { d.karten.splice(d.karten.indexOf(x), 1); proDeck(d, { ...x, zone: z }); schliess(); neu(); };
+    karteBlatt(x, { neu, raus: () => { d.karten.splice(d.karten.indexOf(x), 1); neu(); }, extra: (x.zone !== 'main' ? '<button data-b="main">Ins Hauptdeck</button>' : '') + (x.zone !== 'chef' ? '<button data-b="chef">Als Kommandeur</button>' : '') + (x.zone !== 'side' ? '<button data-b="side">Ins Sideboard</button>' : ''), tun: { main: nach('main'), chef: nach('chef'), side: nach('side') } }); },
+  deckMehr: () => { const d = aktDeck(); zeigBlatt(`<h2>${esc(d.name)}</h2><div class="reihe"><button data-b="name">Umbenennen</button><button data-b="kopie">Deckliste kopieren</button><button data-b="csv">Als CSV sichern</button><button data-b="preis">Preise erneuern</button><button class="weg" data-b="weg">Deck löschen</button></div>`, { name: () => frageName('Deck umbenennen', d.name, n => { d.name = n; sichern('decks'); zeig(); }), kopie: async () => { const t = L.deckText(d.karten, K); if (await kopier(t)) { schliess(); melde('Deckliste kopiert.'); } else zeigBlatt(`<h2>Deckliste</h2><textarea rows="12" readonly>${esc(t)}</textarea>`); }, csv: () => { ladeDatei(L.csvSchreiben(d.karten, K), 'deck.csv'); schliess(); }, preis: () => { schliess(); preise(d.karten); }, weg: () => sicherFrage(`„${d.name}“ löschen? Die Karten in deiner Sammlung bleiben.`, 'Deck löschen', () => { Z.decks.splice(Z.decks.indexOf(d), 1); Z.deck = null; if (Z.opt.ziel === d.id) Z.opt.ziel = 'sammlung'; sichern('decks', 'opt'); zeig(); }) }); },
+};
+document.addEventListener('click', e => { const k = e.target.closest('[data-a]'); if (k && !k.disabled) (TUN[k.dataset.a] || Spiel.TUN[k.dataset.a])?.(k, e); });
+$('#leiste').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.s === 'decks' && Z.s === 'decks') Z.deck = null; zeig(b.dataset.s, true); });
+let tz = 0;
+$('#seite').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'suche') { Z.such = t.value; clearTimeout(tz); tz = setTimeout(() => { $('#gitter').innerHTML = gitter(gefiltert()); }, 150); }
+  if (t.id === 'tippen') { clearTimeout(tz); tz = setTimeout(async () => { try { const N = await Lesen.holeNamen(); $('#vorschlag').innerHTML = N.beginnt(t.value).map(n => `<button data-a="vor" data-n="${esc(n)}">${esc(n)}</button>`).join(''); } catch (x) { melde(x.message); } }, 180); }
+});
+$('#seite').addEventListener('change', e => { const t = e.target; if (t.id === 'ziel') { Z.opt.ziel = t.value; sichern('opt'); zeig(); } if (t.id === 'auch') { Z.opt.auch = t.checked; sichern('opt'); } if (t.id === 'sort') { Z.sort = t.value; zeig(); } });
+$('#datei').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 1e7) return melde('Die Datei ist zu groß (höchstens 10 MB).'); importPruefen(await f.text(), f.name); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && kam) kamZu(); });
+
+blattStart();
+try {
+  await S.ladeKarten(); [Z.scan, Z.sammlung, Z.decks] = await Promise.all([hol('scan', []), hol('sammlung', []), hol('decks', [])]); Object.assign(Z.opt, await hol('opt', {}));
+  for (const x of Z.scan) if (x.stand === 'liest') x.stand = 'pruefen';
+  if (Z.opt.ziel !== 'neu' && Z.opt.ziel !== 'sammlung' && !Z.decks.some(d => d.id === Z.opt.ziel)) Z.opt.ziel = 'sammlung';
+} catch { melde('Der Speicher dieses Browsers ist gesperrt, zum Beispiel im privaten Modus. Deine Karten bleiben dann nicht erhalten.', 8000); }
+await Spiel.start({ zeig, decks, sichtbar: () => Z.s === 'spielen' });
+zeig(Spiel.einladung() ? 'spielen' : 'scan', true);
+S.sorgeFuer([...Z.sammlung, ...Z.decks.flatMap(d => d.karten), ...Z.scan].map(x => x.id).filter(Boolean)).then(n => n && zeig()).catch(() => {});
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && !window.PEER_TEST) navigator.serviceWorker.register('sw.js').catch(() => {});
