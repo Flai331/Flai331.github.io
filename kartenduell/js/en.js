@@ -878,6 +878,7 @@ export default {
   'Verbindung trennen?': 'Disconnect?',
   'Das Token wird von diesem Gerät gelöscht. Die Sicherung bleibt im Repository.': 'The token is deleted from this device. The backup stays in the repository.',
   'Mehr …': 'More …',
+  'Mana frei': 'Floating mana',
   'Nicht genug Mana': 'Not enough mana',
   'Trotzdem ausspielen': 'Play anyway',
   'Legendenregel: {karte} kommt auf den Friedhof.': 'Legend rule: {karte} goes to the graveyard.',

@@ -511,7 +511,7 @@ function male() {
 /** wer dran ist, welche Phase läuft, Mana im Vorrat und gespielte Länder */
 function phasenZeile(mein) {
   const S = P.S, p = mein ? Z.phase(S) : { faehig: 'h2', schluss: 'ende', ende: 'ende' }[P.comp.phase] || 'h1', jetzig = P.comp.kampf ? 'kampf' : p, v = S.vorrat || [], arten = [...new Set(v.map(e => e.f))];
-  return `<div class="phasen">${mein ? '' : `<b>${esc(werIst(dran()))}</b>`}${Object.entries(Z.PHASEN).map(([k, t]) => `<span class="${k === jetzig ? 'jetzt' : ''}" ${k === jetzig ? 'aria-current="step"' : ''}>${t}</span>`).join('')}${v.length ? `<em aria-label="${tx('Mana im Vorrat')}">${arten.map(f => `${v.filter(e => e.f === f).length}×<b class="ma ma-${f.length === 1 ? f : 'x'}">${f.length === 5 ? '★' : f || '◇'}</b>`).join(' ')}</em>` : mein ? `<em>${tx('Land {n}/{m}', { n: S.laender || 0, m: Z.landGrenze(S, K) })}</em>` : ''}</div>`;
+  return `<div class="phasen">${mein ? '' : `<b>${esc(werIst(dran()))}</b>`}${Object.entries(Z.PHASEN).map(([k, t]) => `<span class="${k === jetzig ? 'jetzt' : ''}" ${k === jetzig ? 'aria-current="step"' : ''}>${t}</span>`).join('')}${v.length ? `<em>${tx('Mana frei')}: ${arten.map(f => `${v.filter(e => e.f === f).length}×<b class="ma ma-${f.length === 1 ? f : 'x'}">${f.length === 5 ? '★' : f || '◇'}</b>`).join(' ')}</em>` : mein ? `<em>${tx('Land {n}/{m}', { n: S.laender || 0, m: Z.landGrenze(S, K) })}</em>` : ''}</div>`;
 }
 /** streng: nur Manaquellen lassen sich antippen, alles andere öffnet die Karte */
 function antippen(u) {
@@ -530,7 +530,7 @@ function antippen(u) {
   el.addEventListener('pointerup', () => { const d = druecken; if (!d) return; frei(); const [z] = T.wo(P.S, d.u); if (z === 'bf' && strikt()) antippen(d.u); else if (z === 'bf') { const c = T.karte(P.S, d.u), gibt = Z.gibtMana(c, K, P.S); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), S => { if (!c.tap && gibt) Z.tappe(S, K, c); else { S.vorrat = (S.vorrat || []).filter(e => e.u !== c.u); c.tap = c.tap ? 0 : 1; } }); } else setTimeout(() => karteAuf(d.u)); });
   el.addEventListener('pointercancel', frei); el.addEventListener('contextmenu', e => e.preventDefault());
 }
-const kopfKarte = c => { const k = K.get(c.id); return `<div class="gross">${c.zu ? '<span class="kb"></span>' : c.marke && !c.id ? `<span class="kb" style="background:${FARBE[c.farbe] || '#6b6f73'}"><i>${esc(c.name)}<br>${esc(c.pt)}</i></span>` : kbild(c.id, 'normal', c.rueck)}</div><h2>${esc(wie(c))}</h2>${k && !c.zu ? `<p class="klein">${mana(k.kosten)} ${esc(k.pt)}${c.eff || c.bis || c.dmg ? ` → ${esc(aktuell(c).replace(/<[^>]*>/g, ''))}` : ''}</p>` : ''}${c.zu ? '' : kartentext(c.id)}${c.notiz ? `<p>${tx('Notiz')}: ${esc(c.notiz)}</p>` : ''}`; };
+const kopfKarte = (c, knoepfe = '') => { const k = K.get(c.id); return `<div class="gross">${c.zu ? '<span class="kb"></span>' : c.marke && !c.id ? `<span class="kb" style="background:${FARBE[c.farbe] || '#6b6f73'}"><i>${esc(c.name)}<br>${esc(c.pt)}</i></span>` : kbild(c.id, 'normal', c.rueck)}</div>${knoepfe}<h2>${esc(wie(c))}</h2>${k && !c.zu ? `<p class="klein">${mana(k.kosten)} ${esc(k.pt)}${c.eff || c.bis || c.dmg ? ` → ${esc(aktuell(c).replace(/<[^>]*>/g, ''))}` : ''}</p>` : ''}${c.zu ? '' : kartentext(c.id)}${c.notiz ? `<p>${tx('Notiz')}: ${esc(c.notiz)}</p>` : ''}`; };
 const zaehler = (n, a, w) => `<div class="zaehl"><span>${n}</span><button data-b="z" data-k="${a}" data-d="-1" aria-label="${n}: ${tx('weniger')}">−</button><b>${w || 0}</b><button data-b="z" data-k="${a}" data-d="1" aria-label="${n}: ${tx('mehr')}">+</button></div>`;
 function karteAuf(u, zurueck, mehrOffen) {
   if (!$('#blatt').open) $('#blatt').dataset.ab = Date.now() + 400;   // nur beim Öffnen, sonst gehen schnelle Tipper verloren
@@ -562,11 +562,11 @@ function karteAuf(u, zurueck, mehrOffen) {
     for (const i in wahl) wahl[i] = wahl[i].replace(' class="haupt"', ' class=""');
     if (haupt) haupt = `<div class="reihe">${haupt}</div>`;
   }
-  zeigBlatt(kopfKarte({ ...c, zu: 0 }) + haupt + unterMehr((feld ? zaehler(tx('+1/+1-Marken'), 'plus', c.m.plus) + zaehler(tx('−1/−1-Marken'), 'minus', c.m.minus) + (/Planeswalker/.test(k?.typ) ? zaehler(tx('Loyalität'), 'treue', c.m.treue) : '') + zaehler(tx('Andere Marken'), 'marke', c.m.marke) : '') + `<div class="reihe">${wahl.join('')}</div>`, mehrOffen), {
+  zeigBlatt(kopfKarte({ ...c, zu: 0 }, haupt) + unterMehr((feld ? zaehler(tx('+1/+1-Marken'), 'plus', c.m.plus) + zaehler(tx('−1/−1-Marken'), 'minus', c.m.minus) + (/Planeswalker/.test(k?.typ) ? zaehler(tx('Loyalität'), 'treue', c.m.treue) : '') + zaehler(tx('Andere Marken'), 'marke', c.m.marke) : '') + `<div class="reihe">${wahl.join('')}</div>`, mehrOffen), {
     mehr: streng ? mehrAuf : e => { e.outerHTML = bibKn; },
     spiel: e => spielen(u, e.dataset.z, zurueck, { seite: +e.dataset.seite || 0, ...(e.dataset.statt ? { statt: Z.rueckblende(k) } : {}) }),
     akt: e => nutze(u, akt[+e.dataset.i]), ausr: () => anlegen(u, Z.ausruesten(k)), cyc: () => umwandeln(u), erl: () => { schliess(); if (P.S.st.at(-1)?.u === u) fertigEigen(); else schieb(u, 'gy'); zurueck?.(); },
-    tap: () => { schliess(); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), S => { S.vorrat = (S.vorrat || []).filter(e => e.u !== u); c.tap = c.tap ? 0 : 1; }); },
+    tap: () => { schliess(); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), S => { if (!c.tap && Z.gibtMana(c, K, S)) Z.tappe(S, K, c); else { S.vorrat = (S.vorrat || []).filter(e => e.u !== u); c.tap = c.tap ? 0 : 1; } }); },
     bf: nach('bf'), st: nach('st'), gy: nach('gy'), ex: nach('ex'), hand: nach('hand'), cz: nach('cz'), oben: nach('lib'), unten: nach('lib', true),
     zu: () => { schliess(); tu(tx('spielt eine Karte verdeckt aus.'), S => { T.bewege(S, u, 'bf').karte.zu = 1; }); }, auf: () => { schliess(); delete c.zu; tu(tx('deckt {karte} auf.', { karte: wie(c) }), () => {}); },
     z: e => { const a = e.dataset.k, d = +e.dataset.d; tu(`${wie(c)}: ${{ plus: tx('+1/+1-Marke'), minus: tx('−1/−1-Marke'), treue: tx('Loyalität'), marke: tx('Marke') }[a]} ${d > 0 ? tx('dazu') : tx('weg')}.`, S => T.marke(S, u, a, d)); karteAuf(u, zurueck, true); },

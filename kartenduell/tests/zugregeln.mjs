@@ -55,7 +55,7 @@ const spielt = (S, k, l = mein, w) => Z.warumNichtSpielen(S, K, k, l, { u: 'a-0'
   as.match(Z.warumKeinMana(S, K, p(Karten).kosten), /Blau/);
   Z.tappe(S, K, S.bf[1]); as.equal(S.vorrat.length, 1); as(Z.zahle(S, K, '{1}')); as.deepEqual([S.vorrat.length, S.bf.filter(c => c.tap).length], [0, 1], 'angetipptes Mana zuerst');
   as(!Z.zuruecktappen(S, K, S.bf[1]), 'verbraucht'); Z.tappe(S, K, S.bf[0]); as(Z.zuruecktappen(S, K, S.bf[0])); as.deepEqual([S.bf[0].tap, S.vorrat.length], [0, 0]);
-  Z.tappe(S, K, S.bf[0]); Z.setzePhase(S, 'kampf'); as.equal(Z.manaDa(S, K), 1, 'Vorrat verfällt'); as(!Z.zahle(S, K, '{2}')); as.equal(S.bf[2].tap, 0, 'bei Misserfolg bleibt alles'); }
+  Z.tappe(S, K, S.bf[0]); Z.setzePhase(S, 'kampf'); as.deepEqual([S.vorrat.length, Z.manaDa(S, K)], [0, 2], 'Vorrat verfällt, unbenutztes Land wird wieder frei'); as(!Z.zahle(S, K, '{3}')); as.equal(S.bf[2].tap, 0, 'bei Misserfolg bleibt alles'); }
 { const S = neu('Sol Ring'); as(Z.zahle(S, K, '{1}')); as.equal(S.vorrat.length, 1, 'zweites Mana bleibt im Vorrat'); as(Z.zahle(S, K, '{C}')); as.equal(Z.manaDa(S, K), 0); }
 { const S = neu('Forest', 'Forest', 'Plains'); Z.zahle(S, K, '{1}{G}'); as.equal(S.bf[2].tap, 0, 'seltene Farbe bleibt übrig'); }
 { const S = neu('Evolving Wilds'); as.equal(Z.manaDa(S, K), 0, 'Suchland gibt kein Mana'); lege(S, 'Selesnya Sanctuary'); as.equal(Z.manaDa(S, K), 2); as(Z.kannZahlen(S, K, '{G}{W}')); as(!Z.kannZahlen(S, K, '{G}{G}')); }

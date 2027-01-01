@@ -10,7 +10,11 @@ import { tx } from './i18n.js';
 export const PHASEN = { h1: tx('Hauptphase'), kampf: tx('Kampf'), h2: tx('2. Hauptphase'), ende: tx('Ende') };
 export const phase = S => S.phase || 'h1';
 /** neue Phase; ungenutztes Mana verfällt (106.4) */
-export function setzePhase(S, p) { S.phase = p; S.vorrat = []; }
+export function setzePhase(S, p) { freigeben(S); S.phase = p; S.vorrat = []; }
+/** Quellen, deren Mana noch ganz unbenutzt ist, werden wieder ungetappt: niemand soll ein Land umsonst verlieren */
+function freigeben(S) {
+  for (const c of S.bf || []) { const l = (S.vorrat || []).filter(e => e.u === c.u); if (l.length && l.length === l[0].voll) c.tap = 0; }
+}
 /** Beginn des eigenen Zuges: Landzähler zurück, Einsatzverzögerung vorbei (302.6) */
 export function neuerZug(S) { setzePhase(S, 'h1'); S.laender = 0; S.extraLand = 0; for (const c of S.bf) { delete c.neu; delete c.genutzt; } }
 
@@ -76,7 +80,7 @@ const dazu = (S, c, e) => (S.vorrat ||= []).push({ f: e.farben.join(''), u: c?.u
 export const gibMana = (S, farben, u = '') => farben.forEach(f => (S.vorrat ||= []).push({ f, u }));
 export const gibtMana = (c, K, S) => C.manaVon(c, K, S).length > 0;
 /** Quelle antippen: tappen, Mana in den Vorrat (605.3b) */
-export function tappe(S, K, c) { const l = C.manaVon(c, K, S); c.tap = 1; l.forEach(e => dazu(S, c, e)); }
+export function tappe(S, K, c) { const l = C.manaVon(c, K, S); c.tap = 1; l.forEach(e => { dazu(S, c, e); S.vorrat.at(-1).voll = l.length; }); }
 /** Antippen zurücknehmen, solange das ganze Mana noch da ist */
 export function zuruecktappen(S, K, c) {
   const n = C.manaVon(c, K, S).length, da = (S.vorrat || []).filter(e => e.u === c.u); if (!n || !c.tap || da.length !== n) return false;
