@@ -1,5 +1,5 @@
 // Update-Suche ohne Oberfläche. Bei jeder Veröffentlichung VERSION, version.json und V in sw.js gemeinsam hochzählen (tests/update.mjs prüft das).
-export const VERSION = '2.1';
+export const VERSION = '2.2';
 export const neuer = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }) > 0;
 /** veröffentlichte Version, am Zwischenspeicher vorbei; wirft ohne Netz */
 export async function hole(holen = fetch) {
