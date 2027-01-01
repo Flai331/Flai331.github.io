@@ -217,12 +217,12 @@ as.deepEqual(F('Thieving Otter').ausloeser[0].t, 'schaden'); as.equal(F('Corusca
 as(F('White Knight').schutz.includes('B')); as.equal(F('Glorious Anthem').statisch[0].t, 'bonus');
 // Neun Decks: nur diese drei Karten sind nicht vollständig
 const deckNamen = new Set([...CD.DECKS.flatMap(CD.namen), ...FIX.map(f => f[0])]);
-const precon = ['Alania, Divergent Storm', 'Mockingbird', 'Mesa Pegasus'];
+const precon = ['Mesa Pegasus'];
 for (const n of CD.DECKS.flatMap(CD.namen)) if (N[n] && !precon.includes(n)) as.equal(F(n).stufe, 'voll', `${n}: ${F(n).offen}`);
-as.equal(F('Alania, Divergent Storm').stufe, 'nicht'); as.equal(F('Mockingbird').stufe, 'teil'); as.equal(F('Mesa Pegasus').stufe, 'nicht');
+as.equal(F('Alania, Divergent Storm').stufe, 'voll'); as.equal(F('Mockingbird').stufe, 'voll'); as.equal(F('Mesa Pegasus').stufe, 'nicht');
 // Nie raten: ein unbekannter Teil sperrt den Spruch, Sätze werden nur ganz erkannt
 for (const t of ['Destroy target creature unless its controller pays {2}', 'Destroy target creature. Its controller loses 2 life and you win', 'Draw a card for each creature you control', 'Lightning deals 3 damage to any target and you become the monarch', 'Return target creature to the battlefield']) as.equal(wirkungen(t.toLowerCase()), null, t);
-as.equal(F('Boros Charm').stufe, 'nicht'); as.equal(F('Jace Beleren').stufe, 'nicht'); as.equal(F('Blood Artist').stufe, 'nicht');
+as.equal(F('Boros Charm').stufe, 'nicht'); as.equal(F('Jace Beleren').stufe, 'nicht'); as.equal(F('Blood Artist').stufe, 'voll');
 
 // ---- Ausführung ----
 let lfd = 0;

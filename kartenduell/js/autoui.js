@@ -7,7 +7,7 @@ import { tx, ORT } from './i18n.js';
 import { $, esc, melde, zeigBlatt, schliess, mz, mzk } from './ui.js';
 
 const huelle = () => window.KartenduellApp || null;
-const lies = async () => schreibe({ sammlung: await hol('sammlung', []), decks: await hol('decks', []), opt: await hol('opt', {}), name: (await hol('ich', null))?.name, bilanz: await hol('bilanz', []) });
+const lies = async () => schreibe({ sammlung: await hol('sammlung', []), decks: await hol('decks', []), opt: await hol('opt', {}), name: (await hol('ich', null))?.name, bilanz: await hol('bilanz', []), erklaerungen: await hol('erklaerungen', []) });
 let app, A;
 
 const zeit = t => t ? new Date(t).toLocaleString(ORT, { dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -79,7 +79,7 @@ export async function start(a) {
   app = a;
   A = erzeuge({ lies, hol, leg, huelle, melde: male });
   await A.start();
-  beiAenderung(k => { if (['sammlung', 'decks', 'opt', 'bilanz', 'ich'].includes(k)) A.geaendert(); });
+  beiAenderung(k => { if (['sammlung', 'decks', 'opt', 'bilanz', 'ich', 'erklaerungen'].includes(k)) A.geaendert(); });
   document.addEventListener('visibilitychange', () => { A.nachholen(); });
   addEventListener('pagehide', () => A.nachholen());
   addEventListener('online', () => A.nachholen());

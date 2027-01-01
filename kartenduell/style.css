@@ -48,3 +48,4 @@ canvas.effekt{position:fixed;inset:0;width:100%;height:100%;z-index:50;pointer-e
 #kamSagt.erkannt{color:var(--gut);font-size:19px}.rahmen.passt{border-width:5px;box-shadow:0 0 0 2000px #0006,0 0 18px var(--gut)}
 progress{width:100%;height:10px;accent-color:var(--ak);margin-bottom:4px}
 #leiste span{display:block}
+.satz{margin:6px 0;padding:8px 10px;border-inline-start:3px solid var(--ak);background:var(--bg);border-radius:6px}.wirk{border-top:1px solid var(--li);padding-top:10px;margin-top:10px}.paar{display:flex;gap:10px}.paar>label{flex:1}#erkSatz{max-height:22dvh;overflow-y:auto}#blatt details{margin:10px 0}#blatt summary{min-height:44px;display:flex;align-items:center;cursor:pointer}

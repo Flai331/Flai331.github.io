@@ -192,7 +192,7 @@ export function nutzen(W, S, c, k, f, stufe, wann, frei) {
 function stapele(W, S, c, k, e) {
   const r = T.bewege(S, c.u, 'st'), wen = e.an ? W_.zielText(W, [[{ u: e.an }]]) : W_.zielText(W, e.ziele || []);
   const text = wen ? tx('wirkt {karte} auf {ziel}.', { karte: name(r.karte, W.K), ziel: wen }) : tx('wirkt {karte}.', { karte: name(r.karte, W.K) });
-  W.sag(`${W.name(S.pid)} ${text}`); W_.lege(W, { art: 'zauber', pid: S.pid, u: c.u, text, ...e }); W_.zauberGewirkt(W, S.pid, k);
+  W.sag(`${W.name(S.pid)} ${text}`); W_.lege(W, { art: 'zauber', pid: S.pid, u: c.u, text, ...e }); W_.zauberGewirkt(W, S.pid, k, { u: c.u, id: c.id, x: e.x });
   return { karte: r.karte, zauber: true, gestapelt: true, gemeldet: true, text };
 }
 /** den gewählten Zauber auf den Stapel legen (oder ohne Menschen gleich abhandeln) */
@@ -282,7 +282,7 @@ function aktiviere(W, S, c, a) {
   mit.forEach(l => { l.c.tap = 1; }); if (a.tappen) c.tap = 1; if (a.leben) S.leben -= a.leben;
   if (a.opfern) { W_.entferne(W, S, c, 'gy'); W.sag(tx('{name} opfert {karte}.', { name: W.name(S.pid), karte: name(c, K) })); }
   W_.nutze(W, S.pid, c, a.fx, { ziele });
-  if (a.opfern) { W_.ausloese(W, S.pid, c, 'opfer'); W_.ausloese(W, S.pid, c, 'tod'); return 2; }
+  if (a.opfern) { W_.ausloese(W, S.pid, c, 'opfer'); if (werte(c, K)) W_.gestorben(W, S.pid, c); return 2; }
   return !a.mana && !a.tappen ? 2 : 1;
 }
 const nichtJetzt = a => a.fx.some(e => ['pump', 'regenerieren', 'tappen', 'enttappen'].includes(e.t));
@@ -349,7 +349,7 @@ export function angriffsAusloeser(W, pid, ids) {
   for (const u of ids) {
     const c = S.bf.find(c => c.u === u); if (!c) continue;
     W_.ausloese(W, pid, c, 'angriff');
-    if (S.stufe) for (const q of [...S.bf]) for (const a of W_.faehigkeiten(q, W.K)?.ausloeser || []) if (a.t === 'eigenerAngriff' && (!a.filter?.mitMarke || c.m.plus)) W_.nutze(W, pid, q, a.fx, { jene: u }, true);
+    if (S.stufe || (W.mensch === pid && W.stapel)) for (const q of [...S.bf]) for (const a of W_.faehigkeiten(q, W.K)?.ausloeser || []) if (a.t === 'eigenerAngriff' && (!a.filter?.mitMarke || c.m.plus)) W_.nutze(W, pid, q, a.fx, { jene: u }, true);
   }
   W_.aktualisiere(W);
 }

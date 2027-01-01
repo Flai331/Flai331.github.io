@@ -1,6 +1,7 @@
 // Regelbasierter Leser für die englischen Kartentexte von Scryfall. Reine Funktionen, keine KI.
 // Jede Regel muss einen Satz vollständig treffen. Was nicht passt, landet in „offen“ und wird nicht ausgeführt; geraten wird nie.
 import { vorn } from './scryfall.js';
+import * as E from './erklaerung.js';
 
 export const STICHWORTE = ['flying', 'reach', 'vigilance', 'haste', 'trample', 'deathtouch', 'first strike', 'double strike', 'lifelink', 'menace', 'indestructible', 'defender', 'flash', 'hexproof', 'shroud', 'prowess'];
 const ZAHL = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
@@ -57,6 +58,7 @@ function wer(s) {
   const z = ziel(s); return z && z.art === 'creature' ? { ziel: z } : null;
 }
 
+const fremd = s => s === 'target opponent' ? { nurGegner: true } : {};
 const REGELN = [
   // Schaden
   [new RegExp(`^(?:~|it) deals ${N} damage to (.+)$`), m => {
@@ -76,19 +78,21 @@ const REGELN = [
   [/^return all creatures to their owners' hands$/, () => ({ t: 'alle', wie: 'hand', art: 'creature' })],
   [/^(destroy|exile) (.+)$/, m => { const z = ziel(m[2]); return z && !['alles', 'spieler'].includes(z.art) && { t: 'weg', wie: m[1] === 'exile' ? 'ex' : 'gy', ziel: z }; }],
   [/^return (.+) to (?:its|their) owner's hand$/, m => { const z = ziel(m[1]); return z && !['alles', 'spieler'].includes(z.art) && { t: 'weg', wie: 'hand', ziel: z }; }],
-  [/^return (?:(up to one) )?target (creature |permanent |instant or sorcery |)card from your graveyard to your hand$/, m => ({ t: 'zurueck', art: m[2].trim() || 'card' })],
+  [/^return (?:(up to one) )?target (creature |permanent |instant or sorcery |)card from your graveyard to your hand$/, m => ({ t: 'zurueck', art: m[2].trim() || 'card', ...(m[1] ? { bis: true } : {}) })],
   // Karten
   [new RegExp(`^(?:you )?draw ${N} cards?$`), m => ({ t: 'zieh', n: zahl(m[1]) })],
-  [new RegExp(`^target player draws ${N} cards?$`), m => ({ t: 'zieh', n: zahl(m[1]) })],
+  [new RegExp(`^each player draws ${N} cards?$`), m => ({ t: 'zieh', n: zahl(m[1]), an: 'jeder' })],
+  [new RegExp(`^target player draws ${N} cards?$`), m => ({ t: 'zieh', n: zahl(m[1]), wahlSpieler: true })],
   [new RegExp(`^(?:you )?discard ${N} cards?$`), m => ({ t: 'abwurf', n: zahl(m[1]), an: 'ich' })],
-  [new RegExp(`^(target player|target opponent|each opponent) discards ${N} cards?$`), m => ({ t: 'abwurf', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer' })],
+  [new RegExp(`^(target player|target opponent|each opponent) discards ${N} cards?$`), m => ({ t: 'abwurf', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer', ...fremd(m[1]) })],
   [new RegExp(`^(?:you )?mill ${N} cards?$`), m => ({ t: 'muehle', n: zahl(m[1]), an: 'ich' })],
-  [new RegExp(`^(target player|target opponent|each opponent) mills ${N} cards?$`), m => ({ t: 'muehle', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer' })],
-  [/^(?:scry|surveil) (\d+)$/, m => ({ t: 'scry', n: +m[1] })],
+  [new RegExp(`^(target player|target opponent|each opponent) mills ${N} cards?$`), m => ({ t: 'muehle', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer', ...fremd(m[1]) })],
+  [/^(scry|surveil) (\d+)$/, m => ({ t: 'scry', n: +m[2], ...(m[1] === 'surveil' ? { gy: true } : {}) })],
   // Leben
-  [new RegExp(`^you gain ${N} life$`), m => ({ t: 'leben', n: zahl(m[1]), an: 'ich' })],
-  [new RegExp(`^you lose ${N} life$`), m => ({ t: 'leben', n: zahl(m[1]), an: 'ich', minus: true })],
-  [new RegExp(`^(target player|target opponent|each opponent) loses ${N} life$`), m => ({ t: 'leben', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer', minus: true })],
+  [new RegExp(`^(?:you )?gain ${N} life$`), m => ({ t: 'leben', n: zahl(m[1]), an: 'ich' })],
+  [new RegExp(`^(?:you )?lose ${N} life$`), m => ({ t: 'leben', n: zahl(m[1]), an: 'ich', minus: true })],
+  [new RegExp(`^each player loses ${N} life$`), m => ({ t: 'leben', n: zahl(m[1]), an: 'jeder', minus: true })],
+  [new RegExp(`^(target player|target opponent|each opponent) loses ${N} life$`), m => ({ t: 'leben', n: zahl(m[2]), an: m[1] === 'each opponent' ? 'gegner' : 'einer', minus: true, ...fremd(m[1]) })],
   // Spielsteine
   [new RegExp(`^create ${N} (tapped )?(\\d+)/(\\d+) ((?:(?:white|blue|black|red|green|colorless)(?: and )?)+) ([a-z' ]+?) (?:artifact )?creature tokens?(?: with (.+))?$`), m => {
     const k = m[7] ? stichworte(m[7]) : []; if (!k) return null;
@@ -132,7 +136,7 @@ function satz(s, tief = 0) {
   if ((m = s.match(/^if you control an? ([a-z]+), (.+)$/))) { const l = satz(m[2], tief + 1); return l && l.map(f => ({ ...f, wenn: { kontrolliert: m[1] } })); }
   if ((m = s.match(/^then if creatures you control have total power (\d+) or greater, (.+)$/))) { const l = satz(m[2], tief + 1); return l && l.map(f => ({ ...f, wenn: { gesamtStaerke: +m[1] } })); }
   for (const [re, f] of REGELN) { const t = s.match(re), w = t && f(t); if (w) return [w]; }
-  if (s.startsWith('you may ')) { const l = satz(s.slice(8), tief + 1); return l && l.every(f => EIGEN_GUT.includes(f.t)) ? l : null; }
+  if (s.startsWith('you may ')) { const l = satz(s.slice(8), tief + 1); return l && l.every(f => EIGEN_GUT.includes(f.t)) ? l.map(f => ({ ...f, darf: 1 })) : null; }
   if (s.startsWith('then ')) return satz(s.slice(5), tief + 1);
   for (const re of [/, then /g, /,? and /g]) for (const t of s.matchAll(re)) {
     const a = satz(s.slice(0, t.index), tief + 1), b = a && satz(s.slice(t.index + t[0].length), tief + 1);
@@ -149,6 +153,7 @@ export function wirkungen(text) {
     const l = satz(t); if (!l) return null;
     // „Then it deals damage …“ braucht vorher eine eigene Kreatur als Ziel
     for (const f of l) { if (f.vorher && !da.some(x => x.t === 'pump' && x.ziel?.seite === 'eigen')) return null; da.push(f); }
+    const erst = da.length - l.length + 1; for (const f of l) if (f.darf) f.darf = erst;   // gleiche Zahl = eine gemeinsame Frage
   }
   return da.length ? da : null;
 }
@@ -186,7 +191,10 @@ const AUSLOESER = [
   [/^whenever ~ attacks$/, ['angriff']],
   [/^when(?:ever)? ~ dies$/, ['tod']],
   [/^whenever ~ deals (?:combat )?damage to (?:a player|an opponent)$/, ['schaden']],
-  [/^whenever you cast a noncreature spell$/, ['zauber']],
+  [/^whenever ~ blocks$/, ['block']],
+  [/^whenever ~ attacks or blocks$/, ['angriff', 'block']],
+  [/^whenever ~ becomes blocked$/, ['geblockt']],
+  [/^whenever ~ blocks or becomes blocked$/, ['block', 'geblockt']],
   [/^at the beginning of your upkeep$/, ['versorgung']],
   [/^at the beginning of your end step$/, ['endsegment']],
 ];
@@ -197,26 +205,36 @@ function ausgeloest(z) {
   for (const [re, t] of AUSLOESER) if (re.test(kopf)) { zeit = t; break; }
   if (!zeit) {
     let m;
-    if ((m = kopf.match(/^whenever (~ or )?another creature you control(?: with (power (\d+) or less|toughness greater than its power))? enters$/))) { zeit = ['anderer']; filter = { selbstAuch: !!m[1], ...(m[3] ? { stMax: +m[3] } : m[2] ? { zaeh: true } : {}) }; }
+    if ((m = kopf.match(/^whenever (~ or another|another|a) creature you control(?: with (power (\d+) or less|toughness greater than its power))? enters$/))) { zeit = ['anderer']; filter = { selbstAuch: m[1] !== 'another', ...(m[3] ? { stMax: +m[3] } : m[2] ? { zaeh: true } : {}) }; }
     else if (/^whenever a creature you control with a \+1\/\+1 counter on it attacks$/.test(kopf)) { zeit = ['eigenerAngriff']; filter = { mitMarke: true }; }
+    else if ((m = kopf.match(/^whenever you cast an? (noncreature |creature |instant or sorcery |artifact |enchantment |)spell$/))) { zeit = ['zauber']; filter = { zauber: m[1].trim() }; }
+    else if ((m = kopf.match(/^whenever (~ or another|another|a) creature( you control)? dies$/))) { zeit = ['andererTod']; filter = { selbstAuch: m[1] !== 'another', nurEigen: !!m[2] }; }
+    else if (/^whenever a land (?:you control enters|enters(?: the battlefield)? under your control)$/.test(kopf)) zeit = ['land'];
     else if (/^whenever a creature dealt damage by ~ this turn dies$/.test(kopf)) zeit = ['opferTod'];
     else return null;
   }
   const w = rest.match(/^if another creature entered the battlefield under your control this turn, (.+)$/); if (w) { wenn = { neuDabei: true }; rest = w[1]; }
-  const fx = wirkungen(rest.replace(/\bthis creature\b/g, '~'));
+  const erst = rest.match(/^if it's the first instant spell, the first sorcery spell, or the first ([a-z]+) spell other than ~ you've cast this turn, you may have target opponent draw a card\. if you do, copy that spell\. you may choose new targets for the copy$/); if (erst) wenn = { erster: erst[1] };
+  const fx = wenn?.erster ? [{ t: 'zieh', n: 1, ziel: { art: 'spieler', seite: 'fremd' }, darf: 1 }, { t: 'kopiere', darf: 1 }] : wirkungen(rest.replace(/\bthis creature\b/g, '~'));
   return fx && zeit.map(t => ({ t, fx, ...(filter ? { filter } : {}), ...(wenn ? { wenn } : {}) }));
 }
-/** „{2}, {T}, Sacrifice ~: …“ */
-function aktiviert(z) {
-  const m = z.match(/^([^:"]+): (.+)$/); if (!m) return null;
+/** „{2}, {T}, Sacrifice ~“ -> {mana, tappen, opfern, leben} oder null */
+function kosten(s) {
   const k = { mana: '' };
-  for (const teil of m[1].split(', ')) {
+  for (const teil of s.split(', ')) {
     if (/^(\{[0-9wubrgcx]\}|\{[wubrg2]\/[wubrgp]\})+$/.test(teil)) k.mana += teil.toUpperCase();
     else if (teil === '{t}') k.tappen = true;
     else if (teil === 'sacrifice ~') k.opfern = true;
     else if (/^pay \d+ life$/.test(teil)) k.leben = +teil.match(/\d+/)[0];
     else return null;
   }
+  return k;
+}
+/** Kosten einer Textzeile „Kosten: Wirkung“, soweit der Computer sie zahlen kann */
+export const kostenVon = (k, zeile) => { const m = glatt(k, zeile).match(/^([^:"]+): /); return m && kosten(m[1]); };
+/** „{2}, {T}, Sacrifice ~: …“ */
+function aktiviert(z) {
+  const m = z.match(/^([^:"]+): (.+)$/), k = m && kosten(m[1]); if (!k) return null;
   const add = m[2].match(/^add (.+?)\.?( activate only .+)?$/);
   if (add) {
     if (add[2] || k.mana || k.leben || !k.tappen) return null;
@@ -230,28 +248,39 @@ function aktiviert(z) {
   const fx = wirkungen(m[2]); return fx && { aktiv: { ...k, fx } };
 }
 
+/** Kartentext vereinheitlichen: eigener Name und „this creature“ -> ~, klein geschrieben */
+function glatt(k, text) {
+  const name = vorn(k.name), namen = [name, ...(/legendary/i.test(vorn(k.typ)) ? [name.split(',')[0], name.split(' of ')[0], name.split(' the ')[0], name.split(' ')[0]] : [])].filter((n, i, l) => n && l.indexOf(n) === i).sort((a, b) => b.length - a.length);
+  let z = text; for (const n of namen) z = z.split(n).join('~');
+  return z.replace(/[’]/g, "'").replace(/−/g, '-').toLowerCase().replace(/\bthis (creature|artifact|enchantment|aura|land|spell|equipment|permanent|vehicle|token)\b/g, '~');
+}
+/** Wirkung einer aktivierten Fähigkeit (Text nach dem Doppelpunkt) oder null */
+export function wirkungVon(k, text) {
+  const s = glatt(k, text).replace(/\s*activate (?:this ability )?only (?:as a sorcery|once each turn)(?: and only [^.]*)?\./g, '').trim();
+  return s === 'regenerate ~.' ? [{ t: 'regenerieren' }] : wirkungen(s);
+}
 const cache = new Map();
 /**
  * Karte -> Fähigkeiten. stufe: 'voll' (alles erkannt), 'teil', 'nicht'.
  * offen: Textzeilen (im Original), die nicht ausgeführt werden.
  */
-export function lies(k) {
-  const schluessel = `${k?.id}|${k?.name}|${k?.typ}|${k?.text}`;
-  let f = cache.get(schluessel); if (!f) { if (cache.size > 2000) cache.clear(); cache.set(schluessel, f = zerlege(k || {})); }
-  return f;
+export const lies = k => { const n = E.nummer(k); return n ? gemerkt(k, `${n}|`, () => E.anwenden(basis(k), k)) : basis(k); };
+/** dasselbe ohne die Erklärungen der Nutzer */
+export const basis = k => gemerkt(k, '', () => zerlege(k || {}));
+function gemerkt(k, vor, f) {
+  const schluessel = `${vor}${k?.id}|${k?.name}|${k?.typ}|${k?.text}`;
+  let e = cache.get(schluessel); if (!e) { e = f(); if (cache.size > 4000) cache.clear(); cache.set(schluessel, e); }
+  return e;
 }
 function zerlege(k) {
-  const f = { kw: new Set(), schutz: [], ward: '', spruch: [], ausloeser: [], aktiv: [], statisch: [], offen: [], mana: null, equip: '', verzaubert: false, getappt: false, unkonterbar: false, marken: 0, rabatt: [], zauberRabatt: [], extraLand: 0, offspring: '', cycling: '', maxBlocker: 0, nichtBlock: false, landwandel: '', erkannt: 0 };
+  const f = { kw: new Set(), schutz: [], ward: '', spruch: [], ausloeser: [], aktiv: [], statisch: [], offen: [], mana: null, equip: '', verzaubert: false, getappt: false, unkonterbar: false, marken: 0, rabatt: [], zauberRabatt: [], extraLand: 0, kopie: null, offspring: '', cycling: '', maxBlocker: 0, nichtBlock: false, landwandel: '', erkannt: 0 };
   const name = vorn(k.name), typ = vorn(k.typ).toLowerCase(), spruch = /\b(instant|sorcery)\b/.test(typ);
   let text = String(k.text || ''), rest = [];
   if (String(k.name || '').includes(' // ') && text.startsWith(name + ': ')) { const [a, ...b] = text.split('\n\n'); text = a.slice(name.length + 2); rest = b; }
-  const namen = [name, ...(/legendary/.test(typ) ? [name.split(',')[0], name.split(' of ')[0], name.split(' the ')[0], name.split(' ')[0]] : [])].filter((n, i, l) => n && l.indexOf(n) === i).sort((a, b) => b.length - a.length);
   const zeilen = text.split('\n').map(z => z.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean);
   const spruchTeile = [];
   for (const orig of zeilen) {
-    let z = orig;
-    for (const n of namen) z = z.split(n).join('~');
-    z = z.replace(/[’]/g, "'").replace(/−/g, '-').toLowerCase().replace(/\bthis (creature|artifact|enchantment|aura|land|spell|equipment|permanent|vehicle|token)\b/g, '~');
+    const z = glatt(k, orig);
     const p = z.replace(/\.$/, '');
     // reine Stichwortzeile
     const woerter = p.split(/[,;]\s*/);
@@ -265,7 +294,7 @@ function zerlege(k) {
         else if (w.startsWith('cycling ')) f.cycling = w.slice(8).toUpperCase();
         else if (w.startsWith('offspring ')) f.offspring = w.slice(10).toUpperCase();
         else if (w.startsWith('equip ')) f.equip = w.slice(6).replace(/ /g, '').toUpperCase();
-        else f.verzaubert = true;
+        else { f.verzaubert = true; if (/you control/.test(w)) f.verzaubertEigen = true; }
         f.erkannt++;
       }
       continue;
@@ -276,14 +305,16 @@ function zerlege(k) {
     else if (p === "~ can't be blocked") f.kw.add('unblockbar');
     else if (p === "~ can't block") f.nichtBlock = true;
     else if ((m = p.match(/^you may play (an additional land|(two|three) additional lands) on each of your turns$/))) f.extraLand += m[2] ? zahl(m[2]) : 1;
+    else if ((m = p.match(/^you may have ~ enter as a copy of any creature on the battlefield(?: with mana value less than or equal to the amount of mana spent to cast ~)?(?:, except it's an? [a-z]+ in addition to its other types(?: and it has (.+))?)?$/)) && (!m[1] || stichworte(m[1]))) f.kopie = { ausgegeben: /mana spent/.test(p), kw: m[1] ? stichworte(m[1]) : [] };
     else if (p === '~ attacks each combat if able') f.mussAn = true;
     else if (p === "~ can't be blocked by more than one creature") f.maxBlocker = 1;
     else if ((m = p.match(new RegExp(`^~ enters(?: the battlefield)? with ${N} \\+1/\\+1 counters? on it$`))) && zahl(m[1]) !== 'x') f.marken = zahl(m[1]);
     else if ((m = p.match(/^~ costs \{(\d+)\} less to cast if you control an? ([a-z]+)$/))) f.rabatt.push({ n: +m[1], typ: m[2] });
     else if ((m = p.match(/^(instant and sorcery|creature|noncreature) spells you cast cost \{(\d+)\} less to cast$/))) f.zauberRabatt.push({ art: m[1], n: +m[2] });
+    else if (/^flashback (\{[^}]+\})+$/.test(p)) { /* Rückblende: zugregeln.js; der Computer nutzt sie nicht */ }
     else if (spruch) { spruchTeile.push({ p, orig }); continue; }
     else {
-      const a = ausgeloest(p.replace(/^landfall — /, ''));
+      const a = ausgeloest(p.replace(/^[a-z' ]+ — (?=(?:when|whenever|at) )/, ''));
       const s = !a && statisch(p), x = !a && !s && aktiviert(z);
       if (a) f.ausloeser.push(...a);
       else if (s) f.statisch.push(s);
@@ -297,7 +328,7 @@ function zerlege(k) {
     const fx = wirkungen(spruchTeile.map(x => x.p + '.').join(' '));
     if (fx) { f.spruch = fx; f.erkannt += spruchTeile.length; } else f.offen.push(...spruchTeile.map(x => x.orig));
   }
-  f.offen.push(...rest);
+  f.offen.push(...rest); f.nebenan = rest.length;   // Text der anderen Kartenseite
   f.stufe = !f.offen.length ? 'voll' : f.erkannt ? 'teil' : 'nicht';
   return f;
 }

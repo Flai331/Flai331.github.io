@@ -145,9 +145,9 @@ async function offlineLaden(info) {
 const offlineWeg = () => zeigBlatt(`<h2>${tx('Offline-Paket löschen?')}</h2><div class="reihe"><button class="weg" data-b="ok">${tx('Paket löschen')}</button><button data-b="zu">${tx('Abbrechen')}</button></div>`, { ok: async () => { schliess(); await O.loesche(); paket = false; app.zeig(); } });
 
 // ---- Sicherungsdatei ----
-export const sicherungFeld = () => `<div class="feld"><h2>${tx('Sicherung')}</h2><p class="klein">${tx('Sammlung, Decks, Einstellungen, Hausregeln und Spielbilanz in einer Datei.')}</p><div class="reihe"><button class="haupt" data-a="sichernDatei">${tx('Sicherung speichern')}</button><button data-a="ladenDatei">${tx('Sicherung laden')}</button></div></div>`;
+export const sicherungFeld = () => `<div class="feld"><h2>${tx('Sicherung')}</h2><p class="klein">${tx('Sammlung, Decks, Einstellungen, Hausregeln, Kartenerklärungen und Spielbilanz in einer Datei.')}</p><div class="reihe"><button class="haupt" data-a="sichernDatei">${tx('Sicherung speichern')}</button><button data-a="ladenDatei">${tx('Sicherung laden')}</button></div></div>`;
 async function sichernDatei() {
-  const Z = app.Z, t = SI.schreibe({ sammlung: Z.sammlung, decks: Z.decks, opt: Z.opt, name: (await hol('ich', null))?.name, bilanz: await hol('bilanz', []) });
+  const Z = app.Z, t = SI.schreibe({ sammlung: Z.sammlung, decks: Z.decks, opt: Z.opt, name: (await hol('ich', null))?.name, bilanz: await hol('bilanz', []), erklaerungen: await hol('erklaerungen', []) });
   app.ladeDatei(t, `kartenduell-sicherung-${new Date().toLocaleDateString('sv')}.json`, 'application/json'); if (!window.KartenduellApp) melde(tx('Sicherung gespeichert.'));
 }
 export async function ladeSicherung(datei, danach) {
@@ -159,7 +159,7 @@ export async function ladeSicherung(datei, danach) {
       el.disabled = true; const ich = await hol('ich', null);
       Z.sammlung = d.sammlung; Z.decks = d.decks; Z.deck = null; Z.opt = { set: '', auch: true, ziel: 'sammlung', ...d.opt }; start(app);
       if (Z.opt.ziel !== 'neu' && !Z.decks.some(x => x.id === Z.opt.ziel)) Z.opt.ziel = 'sammlung';
-      await app.sichern('sammlung', 'decks', 'opt'); await leg('bilanz', d.bilanz); if (ich && d.name) await leg('ich', { ...ich, name: d.name });
+      await app.sichern('sammlung', 'decks', 'opt'); await leg('bilanz', d.bilanz); if (d.erklaerungen) await leg('erklaerungen', d.erklaerungen); if (ich && d.name) await leg('ich', { ...ich, name: d.name });
       await danach?.();
       location.reload();   // Spielname und Kartendaten werden beim Start geladen
     } });

@@ -3,7 +3,8 @@
 // „lage“ = { dran: eigener Zug, stapel: es liegt noch etwas auf dem Stapel }. Ein leerer Grund heißt: erlaubt.
 import * as C from './computer.js';
 import * as W from './wirken.js';
-import { lies } from './texte.js';
+import { lies, wirkungVon } from './texte.js';
+import { aktivFx } from './erklaerung.js';
 import { vorn } from './scryfall.js';
 import { tx } from './i18n.js';
 
@@ -58,10 +59,12 @@ export function faehigkeiten(k) {
     }
     a.hexerei = a.treue !== null || /Activate (?:this ability )?only as a sorcery/i.test(z);
     a.einmal = a.treue !== null || /Activate (?:this ability )?only once each turn/i.test(z);
-    a.gibt = manaText(m[2]);
+    a.gibt = manaText(m[2]); a.verstanden = a.gibt ? null : wirkungVon(k, m[2]); a.fx = a.verstanden || (a.gibt ? null : aktivFx(k, z));   // fx: führt die App aus, notfalls nach der Erklärung des Nutzers
     return [a];
   });
 }
+/** Textzeilen, die die App nicht ausführt und an die sie beim Ausspielen erinnert; Fähigkeiten mit Kosten melden sich erst beim Benutzen. f = lies(k) */
+export const vonHand = (f, k) => (f?.offen || []).filter(t => !faehigkeiten({ ...k, text: t }).length && !/^(Flashback|Kicker|Buyback|As an additional cost|Enchant) ?/.test(t) && !extraLand({ text: t }) && !/^You have no maximum hand size/.test(t));
 /** Ausrüsten als Fähigkeit: nur eigene Kreatur, nur zum Hexerei-Zeitpunkt (702.6a) */
 export const ausruesten = k => { const m = k && lies(k).equip; return m ? { nr: 'ausr', mana: m, hexerei: true, einmal: false, treue: null, sonst: [] } : null; };
 /** „Add …“ -> Liste der Farben je Mana, 'frage' wenn der Spieler Art und Menge selbst angeben muss, sonst null */
@@ -124,6 +127,9 @@ export function warumKeinMana(S, K, kosten, steuer = 0, ohne) {
   return farben.length ? tx('Dir fehlt farbiges Mana. Dafür brauchst du {farben}.', { farben: farben.join(', ') }) : tx('Dir fehlt passendes Mana.');
 }
 
+/** aus dem Exil spielbare Karten: bis zum Ende des nächsten Zuges, Abenteuer unbegrenzt */
+export const ausExil = S => S.ex.filter(c => c.impuls >= (S.runde || 0));
+
 // ---- Wann darf ich das? ----
 /** Länder pro Zug: eins (305.2), dazu erkannte Karteneffekte */
 export const landGrenze = (S, K) => 1 + (S.extraLand || 0) + S.bf.reduce((a, c) => { const k = !c.zu && K.get(c.id); return a + (k ? lies(k).extraLand : 0); }, 0);
@@ -141,7 +147,7 @@ function warumKeinZiel(w, S, c, k, lage) {
   const f = lies(k); if (!w || f.stufe !== 'voll') return '';
   if (f.spruch.some(e => e.t === 'gegen')) return gegenziele(k, lage.zauber).length ? '' : tx('Auf dem Stapel liegt kein Zauber, den diese Karte neutralisieren kann.');
   const fehlt = z => z && !z.bis && z.art !== 'spieler' && !(z.art === 'alles') && !W.kandidaten(w, S.pid, z, c).length;
-  if (f.spruch.some(e => fehlt(e.ziel) || fehlt(e.von)) || (f.verzaubert && !W.kandidaten(w, S.pid, { art: 'creature' }, c).length)) return tx('Es gibt gerade kein erlaubtes Ziel.');
+  if (f.spruch.some(e => fehlt(e.ziel) || fehlt(e.von)) || (f.verzaubert && !W.kandidaten(w, S.pid, { art: 'creature', ...(f.verzaubertEigen ? { seite: 'eigen' } : {}) }, c).length)) return tx('Es gibt gerade kein erlaubtes Ziel.');
   return '';
 }
 /** k: gespielte Kartenseite; lage zusätzlich: zauber (Karten der fremden Zauber auf dem Stapel), ende (Endsegment); w: Welt für die Zielprüfung */
@@ -196,7 +202,7 @@ export const gegenziele = (k, zauber = []) => { const g = gegenzauber(k); return
 export function kannReagieren(S, K, lage = {}, w) {
   const l = { dran: false, stapel: true, ...lage };
   const geht = (c, k, o = {}) => { if (!k || istLand(k) || !C.spontan(k) || warumNichtSpielen(S, K, k, l, c, w)) return false; if (gegenzauber(k)?.ganz === false && !l.zauber?.length && /^counter/i.test(k.text)) return false; const p = preis(S, K, c, k, o); return !!p.kosten && kannZahlen(S, K, p.kosten, p.steuer); };
-  return [...S.hand, ...S.cz].some(c => { const k = K.get(c.id); return geht(c, seite(k)) || geht(c, andereSeite(k)) || (l.ende && !!umwandeln(k) && S.hand.includes(c) && kannZahlen(S, K, umwandeln(k))); })
+  return [...S.hand, ...S.cz, ...ausExil(S)].some(c => { const k = K.get(c.id); return geht(c, seite(k)) || geht(c, andereSeite(k)) || (l.ende && !!umwandeln(k) && S.hand.includes(c) && kannZahlen(S, K, umwandeln(k))); })
     || S.gy.some(c => { const k = K.get(c.id), statt = rueckblende(k); return !!statt && geht(c, k, { statt }); })
     || S.bf.some(c => { const k = !c.zu && seite(K.get(c.id), c.rueck ? 1 : 0); return k && (l.ende || !istLand(k)) && faehigkeiten(k).some(a => !a.gibt && !a.hexerei && !a.sonst.length && !warumNichtAkt(S, K, c, a, l)); });
 }

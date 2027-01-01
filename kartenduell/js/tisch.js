@@ -16,7 +16,7 @@ export function neu(pid, deck, leben) {
 export function zieh(S, n = 1) { const k = S.lib.splice(0, n); S.hand.push(...k); return k.length; }
 export const wo = (S, u) => { for (const z in ZONEN) { const i = S[z].findIndex(c => c.u === u); if (i >= 0) return [z, i]; } return [null, -1]; };
 export const karte = (S, u) => { const [z, i] = wo(S, u); return z ? S[z][i] : null; };
-const nackt = c => ({ u: c.u, id: c.id, foil: c.foil, own: c.own, ...(c.chef ? { chef: 1 } : {}) });
+const nackt = c => ({ u: c.u, id: c.orig || c.id, foil: c.foil, own: c.own, ...(c.chef ? { chef: 1 } : {}) });
 /** verschiebt eine Karte. Spielsteine verschwinden, fremde Karten gehen an ihren Besitzer (Rückgabe {fremd}) */
 export function bewege(S, u, zone, unten) {
   const [z, i] = wo(S, u); if (!z || !(zone in ZONEN)) return null;

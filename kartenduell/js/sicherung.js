@@ -4,6 +4,7 @@ import { tx } from './i18n.js';
 import { FORMATE } from './regeln.js';
 import { zustandNorm, leererFilter, SORTEN } from './sammlung.js';
 import { SYSTEME, standard } from './faecher.js';
+import { normListe } from './erklaerung.js';
 
 export const MAX_BYTES = 2e7;
 const fehler = grund => { throw Error(tx('Die Sicherung ist ungültig: {grund}.', { grund })); };
@@ -55,8 +56,10 @@ const bilanz = v => liste(v ?? [], 10000, tx('Die Spielbilanz')).map(e => {
   return Object.fromEntries(paare);
 });
 
-export const schreibe = d => JSON.stringify({ app: 'kartenduell', version: 1, am: new Date().toISOString(), name: d.name || '', sammlung: d.sammlung, decks: d.decks.map(x => ({ ...x, name: String(x.name).slice(0, 200) })), opt: d.opt, bilanz: d.bilanz || [] });
-/** Text -> {name, sammlung, decks, opt, bilanz}; wirft bei allem, was nicht passt */
+export const schreibe = d => JSON.stringify({ app: 'kartenduell', version: 1, am: new Date().toISOString(), name: d.name || '', sammlung: d.sammlung, decks: d.decks.map(x => ({ ...x, name: String(x.name).slice(0, 200) })), opt: d.opt, bilanz: d.bilanz || [], erklaerungen: d.erklaerungen || [] });
+/** erklärte Karten; null, wenn die Datei noch keine kennt */
+const erklaerungen = l => { if (l == null) return null; try { return normListe(l); } catch (e) { fehler(e.message.replace(/\.$/, '')); } };
+/** Text -> {name, sammlung, decks, opt, bilanz, erklaerungen}; wirft bei allem, was nicht passt */
 export function lies(inhalt) {
   if (inhalt.length > MAX_BYTES) fehler(tx('Die Datei ist zu groß'));
   let d; try { d = JSON.parse(inhalt); } catch { fehler(tx('Das ist keine JSON-Datei')); }
@@ -64,5 +67,5 @@ export function lies(inhalt) {
   if (d.app !== 'kartenduell' || d.version !== 1) fehler(tx('Das ist keine Kartenduell-Sicherung dieser Version'));
   const decks = liste(d.decks, 2000, tx('Die Deckliste')).map(deck);
   if (new Set(decks.map(x => x.id)).size !== decks.length) fehler(tx('Zwei Decks haben dieselbe Nummer'));
-  return { name: text(d.name, 20, tx('Der Name')), sammlung: liste(d.sammlung, 100000, tx('Die Sammlung')).map(x => karte(x)), decks, opt: einstellungen(d.opt ?? {}), bilanz: bilanz(d.bilanz) };
+  return { name: text(d.name, 20, tx('Der Name')), sammlung: liste(d.sammlung, 100000, tx('Die Sammlung')).map(x => karte(x)), decks, opt: einstellungen(d.opt ?? {}), bilanz: bilanz(d.bilanz), erklaerungen: erklaerungen(d.erklaerungen) };
 }

@@ -103,4 +103,23 @@ const spielt = (S, k, l = mein, w) => Z.warumNichtSpielen(S, K, k, l, { u: 'a-0'
   const kopie = JSON.parse(JSON.stringify(stapel)); as.deepEqual(kopie, stapel, 'speicherbar');
   W.verrechne(W.welt(welt, B), stapel.pop()); as(B.bf.includes(T.karte(B, b.u)) && !B.st.length); as.deepEqual([stapel.length, stapel[0].art, B.hand.length], [1, 'faehig', 0], 'Auslöser wartet');
   W.verrechne(W.welt(welt, B), JSON.parse(JSON.stringify(stapel.pop()))); as.equal(B.hand.length, 1, 'Auslöser verrechnet'); }
+// Karten des Menschen: dieselbe Engine, Ziele und Entscheidungen kommen von ihm
+{ karte('Artist', 'Creature — Vampire', '{1}{B}', { text: 'Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.', pt: '0/1' });
+  karte('Schutzvogel', 'Creature — Bird', '{U}', { text: 'Ward {2}', pt: '1/1' }); karte('Fluch', 'Creature — Bird', '{U}', { text: 'Hexproof', pt: '1/1' }); karte('Graeber', 'Creature — Zombie', '{B}', { text: 'When this creature enters, you may return target creature card from your graveyard to your hand.', pt: '2/2' });
+  karte('Schreck', 'Creature — Plant', '{G}', { text: 'Landfall — Whenever a land you control enters, you gain 1 life.', pt: '0/3' }); karte('Seltsam', 'Creature — Plant', '{G}', { text: 'Whenever this creature attacks, something strange happens.', pt: '1/1' });
+  const auf = () => { const M = neu(), B = T.neu('c1', [], 20); Object.assign(B, { stufe: 2, runde: 1 }); M.pid = 'a'; B.pid = 'c1'; const stapel = []; return { M, B, stapel, w: W.welt({ alle: { a: M, c1: B }, K, stapel, mensch: 'a' }, M) }; }, leg = (S, z, id) => { const c = { u: `${S.pid}-${++nr}`, id, own: S.pid, tap: 0, m: {} }; S[z].push(c); return c; };
+  // Ziele: fluchsicher nicht wählbar, Ward kostet
+  { const { M, B, w } = auf(), a = leg(B, 'bf', 'Schutzvogel'), q = leg(M, 'hand', 'Bear'); leg(B, 'bf', 'Fluch'); const fx = [{ t: 'schaden', n: 3, ziel: { art: 'creature' } }], f = W.fragen(w, 'a', q, fx); as.deepEqual(f.map(x => x.liste), [[{ pid: 'c1', u: a.u }]]);
+    const z = W.zieleAus(fx, [{ i: 0, wahl: f[0].liste }]); as.equal(W.wardSumme(w, 'a', z), '{2}'); as(W.hatZiel(w, 'a', q, fx, z)); B.bf = []; as(!W.hatZiel(w, 'a', q, fx, z), '608.2b'); }
+  // gleichzeitiger Tod: beide gesehen; die Ziele fragt die Oberfläche ab
+  { const { M, B, stapel, w } = auf(), a = leg(M, 'bf', 'Artist'), b = leg(B, 'bf', 'Bear'); a.dmg = 1; b.dmg = 9; W.aktualisiere(w); as.equal(stapel.length, 2, 'eigener und fremder Tod'); as(stapel.every(e => e.pid === 'a' && !e.ziele && JSON.stringify(e))); W.fuehre(w, 'a', a, stapel[0].fx, { ziele: [[{ spieler: 'c1' }], []], bezahlt: true }); as.deepEqual([M.leben, B.leben], [21, 19]); }
+  // „you may“ ist markiert, Landfall, unbekannter Text wird zum Zettel, nie beides
+  { const { M, B, stapel, w } = auf(), g = leg(M, 'bf', 'Graeber'); W.eintritt(w, 'a', g); as.equal(stapel.length, 1); as(stapel.pop().fx[0].darf);
+    leg(M, 'bf', 'Schreck'); W.eintritt(w, 'a', leg(M, 'bf', 'Forest')); as.equal(stapel.pop().fx[0].t, 'leben'); as.equal(stapel.length, 0);
+    const s = leg(M, 'bf', 'Seltsam'); W.ausloese(w, 'a', s, 'angriff'); as.deepEqual(stapel.map(e => e.art), ['hand']); stapel.length = 0; W.ausloese(w, 'c1', leg(B, 'bf', 'Seltsam'), 'angriff'); as.equal(stapel.length, 0);
+    w.mensch = null; W.ausloese(w, 'a', s, 'angriff'); W.eintritt(w, 'a', g); as.equal(stapel.length, 0, 'freier Tisch: nichts von selbst'); }
+  // Entscheidungen: Hellsicht, Abwerfen
+  { const { M, w, stapel } = auf(), q = leg(M, 'bf', 'Bear'), [x, y, z] = ['Bear', 'Forest', 'Island'].map(i => leg(M, 'lib', i)); W.fuehre(w, 'a', q, [{ t: 'scry', n: 3 }], { nur: 0, ziele: [[]], wahl: { unten: [x.u], oben: [z.u, x.u, y.u] } }); as.deepEqual(M.lib.map(c => c.u), [z.u, y.u, x.u]);
+    const h = leg(M, 'hand', 'Bear'); leg(M, 'hand', 'Forest'); W.fuehre(w, 'a', q, [{ t: 'abwurf', n: 1, an: 'ich' }], { nur: 0, ziele: [[]], wahl: [h.u] }); as.deepEqual([M.gy[0].u, M.hand.length], [h.u, 1]);
+    W.fuehre(w, 'c1', q, [{ t: 'abwurf', n: 1, an: 'gegner' }], { ziele: [[]] }); as.equal(stapel.at(-1).pid, 'a', 'fremder Abwurf fragt'); as.equal(M.hand.length, 1); } }
 console.log('Zugregeln in Ordnung');
