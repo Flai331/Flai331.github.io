@@ -66,7 +66,8 @@ export function passend(k, alt, { format, farben, namen }) {
 
 // ---- Prüfung ----
 /** Verstöße [{text, tun, idx, n}]; Hinweise haben hinweis: true. tun: laender|kuerzen|weniger|ersatz|chef|zone */
-export function pruefe(deck, karten, format = formatVon(deck)) {
+export function pruefe(deck, karten, format = formatVon(deck), verboten = new Set()) {   // verboten: Hausregeln, Namen klein
+  const haus = k => [k.name, vorn(k.name), k.druck].some(n => n && verboten.has(n.toLowerCase()));
   const v = [], cmd = format === 'commander', alle = deck.karten.map((x, i) => ({ ...x, i, k: karten.get(x.id) }));
   const chef = alle.filter(x => x.zone === 'chef'), side = alle.filter(x => x.zone === 'side'), haupt = alle.filter(x => x.zone !== 'side'), zaehlt = cmd ? haupt : alle;
   const melde = (text, tun, idx = [], n = 0, mehr) => v.push({ text, tun, idx, n, ...mehr });
@@ -83,7 +84,7 @@ export function pruefe(deck, karten, format = formatVon(deck)) {
 
   // Kommandeur
   if (cmd && chef.every(x => x.k)) {
-    const k = chef.map(x => x.k), n = summe(chef), kandidaten = haupt.filter(x => x.k && kommandeurTauglich(x.k) && (!x.k.legalities || legal(x.k, format))).map(x => x.i);
+    const k = chef.map(x => x.k), n = summe(chef), kandidaten = haupt.filter(x => x.k && kommandeurTauglich(x.k) && (!x.k.legalities || legal(x.k, format)) && !haus(x.k)).map(x => x.i);
     const rat = kandidaten.length ? 'Wähle einen gültigen Kommandeur aus dem Deck.' : 'Füge eine legendäre Kreatur hinzu und mach sie zum Kommandeur.';
     const chefMeldung = t => melde(`${t} ${rat}`, 'chef', chef.map(x => x.i), 1, { kandidaten });
     if (!n) chefMeldung('Der Kommandeur fehlt.');
@@ -91,6 +92,7 @@ export function pruefe(deck, karten, format = formatVon(deck)) {
     else if (n === 2 && !(k.length === 2 && paar(...k))) chefMeldung(`${k.map(anzeige).join(' und ')} dürfen nicht gemeinsam Kommandeur sein.`);
     else if (n === 1 && !kommandeurTauglich(k[0])) chefMeldung(`${anzeige(k[0])} kann nicht Kommandeur sein.`);
     else for (const x of chef) if (x.k.legalities && !legal(x.k, format)) chefMeldung(`${anzeige(x.k)} ist in Commander ${x.k.legalities.commander === 'banned' ? 'verboten' : 'nicht erlaubt'}.`);
+    else if (haus(x.k)) chefMeldung(`${anzeige(x.k)} steht auf deiner Verbotsliste (Hausregel).`);
   }
 
   // je Karte, gleiche Namen zusammen
@@ -99,7 +101,7 @@ export function pruefe(deck, karten, format = formatVon(deck)) {
   for (const l of namen.values()) {
     const k = l[0].k, frei = l.filter(x => !(cmd && x.zone === 'chef')), status = k.legalities?.[format];
     const grund = format !== 'normal' && k.legalities && !legal(k, format) ? `ist in ${FORMATE[format]} ${status === 'banned' ? 'verboten' : 'nicht legal'}`
-      : farben && k.farben.some(f => !farben.has(f)) ? 'passt nicht zur Farbidentität des Kommandeurs' : '';
+      : farben && k.farben.some(f => !farben.has(f)) ? 'passt nicht zur Farbidentität des Kommandeurs' : haus(k) ? 'steht auf deiner Verbotsliste (Hausregel)' : '';
     if (grund) { if (frei.length) melde(`${anzeige(k)} ${grund}. Tausche ${summe(frei) > 1 ? `alle ${summe(frei)}` : 'sie'} gegen eine passende Karte.`, 'ersatz', frei.map(x => x.i), summe(frei)); continue; }
     const max = grenze(k, format), zu = summe(l) - max;
     // zuerst aus dem Sideboard nehmen, der Kommandeur zuletzt

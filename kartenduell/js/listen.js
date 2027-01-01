@@ -1,3 +1,4 @@
+import { zustandNorm } from './sammlung.js';
 // CSV-Dateien (Kartenkiste, Moxfield, ManaBox) und Decklisten als Text lesen und schreiben.
 export function csvLesen(text) {
   const s = String(text).replace(/^\uFEFF/, ''), kopf = s.split(/\r?\n/, 1)[0];
@@ -15,7 +16,7 @@ export function csvLesen(text) {
   return zeilen.filter(r => r.some(x => x.trim()));
 }
 const SPALTEN = { n: ['count', 'quantity', 'qty', 'anzahl', 'menge'], name: ['name', 'card name', 'card', 'karte'], set: ['edition', 'set code', 'set'], nr: ['collector number', 'card number', 'nummer'],
-  sid: ['scryfall id'], foil: ['foil', 'printing'], lang: ['language', 'sprache'], zustand: ['condition', 'zustand'] };
+  sid: ['scryfall id'], foil: ['foil', 'printing'], lang: ['language', 'sprache'], zustand: ['condition', 'zustand'], proxy: ['proxy'] };
 const SPRACHE = { english: 'en', german: 'de', deutsch: 'de', englisch: 'en', french: 'fr', italian: 'it', spanish: 'es', portuguese: 'pt', japanese: 'ja', korean: 'ko', russian: 'ru' };
 const SPRACHE_AUS = { en: 'English', de: 'German', fr: 'French', it: 'Italian', es: 'Spanish', pt: 'Portuguese', ja: 'Japanese', ko: 'Korean', ru: 'Russian' };
 
@@ -30,7 +31,7 @@ export function listeLesen(text) {
       const n = w('n') === '' ? 1 : Math.floor(Number(w('n').replace(',', '.')));
       if (!(n > 0) || !(w('name') || w('sid'))) { schlecht.push(r.join(' ').slice(0, 80)); continue; }
       zeilen.push({ n: Math.min(n, 999), name: w('name'), set: w('set').toLowerCase(), nr: w('nr'), sid: w('sid').toLowerCase(), foil: /^(foil|etched|true|yes|1|ja)$/i.test(w('foil')),
-        lang: SPRACHE[w('lang').toLowerCase()] || (w('lang').length === 2 ? w('lang').toLowerCase() : ''), zustand: w('zustand'), zone: 'main' });
+        lang: SPRACHE[w('lang').toLowerCase()] || (w('lang').length === 2 ? w('lang').toLowerCase() : ''), zustand: zustandNorm(w('zustand')), zone: 'main', ...(/^(true|yes|1|ja|proxy)$/i.test(w('proxy')) ? { proxy: true } : {}) });
     }
     return { art: 'csv', zeilen, schlecht };
   }
@@ -48,9 +49,9 @@ export function listeLesen(text) {
   return { art: 'text', zeilen, schlecht };
 }
 const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-/** Moxfield-Format, das auch die Kartenkiste und ManaBox lesen; liste: [{n,id,foil,lang,zustand}] */
+/** Moxfield-Format, das auch die Kartenkiste und ManaBox lesen; liste: [{n,id,foil,lang,zustand,proxy}] */
 export const csvSchreiben = (liste, karten) => [['Count', 'Tradelist Count', 'Name', 'Edition', 'Condition', 'Language', 'Foil', 'Tags', 'Last Modified', 'Collector Number', 'Alter', 'Proxy', 'Purchase Price'],
-  ...liste.map(x => { const k = karten.get(x.id) || {}; return [x.n, 0, k.name, k.set, x.zustand || 'Near Mint', SPRACHE_AUS[x.lang || k.lang] || 'English', x.foil ? 'foil' : '', '', '', k.nr, 'False', 'False', '']; })].map(r => r.map(q).join(',')).join('\n') + '\n';
+  ...liste.map(x => { const k = karten.get(x.id) || {}; return [x.n, 0, k.name, k.set, zustandNorm(x.zustand) || 'Near Mint', SPRACHE_AUS[x.lang || k.lang] || 'English', x.foil ? 'foil' : '', '', '', k.nr, 'False', x.proxy ? 'True' : 'False', '']; })].map(r => r.map(q).join(',')).join('\n') + '\n';
 export function deckText(karten, daten) {
   const teil = z => karten.filter(x => x.zone === z).map(x => `${x.n} ${daten.get(x.id)?.name || '?'}`).join('\n');
   return [['Commander', teil('chef')], ['Deck', teil('main')], ['Sideboard', teil('side')]].filter(x => x[1]).map(x => x.join('\n')).join('\n\n');

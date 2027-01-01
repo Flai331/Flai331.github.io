@@ -42,7 +42,7 @@ export function schlank(c) {
     rueck: !c.image_uris && !!f[1]?.image_uris, selten: c.rarity,
     marken: (c.all_parts || []).filter(p => p.component === 'token').map(p => p.id),
     foilOk: (c.finishes || []).some(x => x !== 'nonfoil'), normalOk: (c.finishes || ['nonfoil']).includes('nonfoil'),
-    legalities: c.legalities && Object.fromEntries(['commander', 'standard', 'pioneer', 'modern'].map(f => [f, c.legalities[f]])),
+    legalities: c.legalities && { ...c.legalities }, rang: c.edhrec_rank ?? null,
     eur: zahl(c.prices?.eur), eurFoil: zahl(c.prices?.eur_foil), stand: Date.now(),
   };
 }
@@ -133,10 +133,10 @@ export async function gleicheAb(zeilen, fortschritt) {
 // ---- Preise (Euro, von Cardmarket über Scryfall) ----
 export const preis = (id, foil) => { const k = karten.get(id); return !k ? null : foil ? k.eurFoil ?? k.eur : k.eur ?? k.eurFoil; };
 export const euro = v => v == null ? '–' : v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
-/** Summe einer Liste [{id, foil, n}] */
+/** Summe einer Liste [{id, foil, n}]; Proxys zählen nicht */
 export function wert(liste) {
   let summe = 0, ohne = 0;
-  for (const x of liste) { const p = preis(x.id, x.foil); if (p == null) ohne += x.n; else summe += p * x.n; }
+  for (const x of liste) { if (x.proxy) continue; const p = preis(x.id, x.foil); if (p == null) ohne += x.n; else summe += p * x.n; }
   return { summe, ohne };
 }
 export const alt = liste => [...new Set(liste.map(x => x.id))].filter(i => !karten.has(i) || Date.now() - karten.get(i).stand > TAG);

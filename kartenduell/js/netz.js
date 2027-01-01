@@ -3,7 +3,7 @@
 const VOR = 'kartenduell-v1-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const neuerCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ABC[b % 32]).join('');
 export const codeSauber = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-const MAX = 3, opt = () => window.PEER_TEST || { debug: 0 };
+const MAX = 7, opt = () => window.PEER_TEST || { debug: 0 };   // 7 Gäste und der Gastgeber: acht am Tisch
 let Peer;
 const lade = () => Peer ??= new Promise((ok, no) => { if (window.Peer) return ok(window.Peer); const s = document.createElement('script'); s.src = new URL('../lib/peerjs.min.js', import.meta.url).href; s.onload = () => ok(window.Peer); s.onerror = () => { Peer = null; no(Error('Die Verbindungsdatei ließ sich nicht laden.')); }; document.head.append(s); });
 const GRUND = { 'peer-unavailable': 'Unter diesem Code ist gerade keine Partie offen.', network: 'Der Vermittler ist nicht erreichbar. Prüfe das Internet.', 'server-error': 'Der Vermittler ist gerade nicht erreichbar.', 'browser-incompatible': 'Dieser Browser kann keine direkte Verbindung aufbauen.', 'socket-error': 'Der Vermittler ist nicht erreichbar. Prüfe das Internet.' };
