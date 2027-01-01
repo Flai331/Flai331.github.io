@@ -5,12 +5,13 @@ import * as W_ from './wirken.js';
 import { lies } from './texte.js';
 import { tx } from './i18n.js';
 import { vorn } from './scryfall.js';
+import { zeigName } from './deutsch.js';
 
 export const STUFEN = { 1: tx('Leicht'), 2: tx('Mittel'), 3: tx('Schwer'), 4: tx('Experte') };
 const typ = k => vorn(k?.typ);
 const istLand = k => /\bLand\b/.test(typ(k));
 const istZauber = k => /\b(Instant|Sorcery)\b/.test(typ(k));
-export const name = (c, K) => c.name || K.get(c.id)?.druck || K.get(c.id)?.name || tx('eine Karte');
+export const name = (c, K) => c.name || zeigName(K.get(c.id)) || tx('eine Karte');
 const schluessel = k => new Set(String(k?.text || '').split('\n\n')[0].replace(k?.name ? vorn(k.name) + ': ' : '', '').split('\n').map(z => z.replace(/\([^)]*\)/g, '').trim())
   .flatMap(z => { const t = z.split(/[,;]\s*/).map(w => w.toLowerCase()); return t.every(w => w.split(' ').length <= 3) ? t : []; }));
 

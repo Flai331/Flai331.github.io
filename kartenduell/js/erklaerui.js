@@ -1,10 +1,11 @@
 // Oberfläche für Kartenerklärungen: nicht verstandene Karten zeigen, mit Auswahlmenüs erklären, KI-Anfrage kopieren, weitergeben.
 import * as E from './erklaerung.js';
 import { karten as K } from './scryfall.js';
+import { zeigName } from './deutsch.js';
 import { hol, leg } from './speicher.js';
 import { KW } from './wirken.js';
 import { tx } from './i18n.js';
-import { $, esc, melde, zeigBlatt, schliess, kbild, mana, mz, mzk, kopier } from './ui.js';
+import { $, esc, melde, zeigBlatt, schliess, kbild, kname, mana, mz, mzk, kopier } from './ui.js';
 
 let app;
 /** gespeicherte Erklärungen laden; ein kaputter Eintrag kostet nur sich selbst */
@@ -13,7 +14,7 @@ export async function start(a) {
   E.setze((Array.isArray(l) ? l : []).flatMap(e => { try { return [E.normKarte(e)]; } catch { return []; } }));
 }
 const sichern = () => leg('erklaerungen', E.alleErklaerungen()).catch(() => melde(tx('Speichern hat nicht geklappt. Ist der Speicher des Handys voll?')));
-const name = k => k?.druck || k?.name || '';
+const name = zeigName;
 
 // ---- Übersichten ----
 /** Karten mit offenem Text, je Karte einmal; x = {id} */
@@ -31,7 +32,7 @@ const handKarten = () => E.alleErklaerungen().filter(e => e.teile.length);
 function listeBlatt(karten) {
   const auf = () => {
     const l = karten().slice(0, 100), alle = karten().length;
-    zeigBlatt(`<h2>${tx('Diese Karten verstehe ich nicht ganz')}</h2><p class="klein">${tx('Erkläre sie einmal, dann führt die App sie gegen den Computer selbst aus. Sonst machst du den genannten Teil weiter von Hand.')}</p>${l.map((k, i) => `<div class="zeile">${kbild(k.id, 'small')}<span class="txt"><b>${esc(name(k))}</b>${E.offen(k).map(x => `<small>${mana(x.zeile)}</small>`).join('')}</span><button data-b="k" data-i="${i}">${tx('Erklären')}</button></div>`).join('') || `<p class="gut">${tx('Alles verstanden.')}</p>`}${alle > l.length ? `<p class="klein">${tx('und {n} weitere', { n: alle - l.length })}</p>` : ''}<div class="reihe fuss"><button data-b="zu">${tx('Fertig')}</button></div>`, { k: b => karteBlatt(l[+b.dataset.i], auf) });
+    zeigBlatt(`<h2>${tx('Diese Karten verstehe ich nicht ganz')}</h2><p class="klein">${tx('Erkläre sie einmal, dann führt die App sie gegen den Computer selbst aus. Sonst machst du den genannten Teil weiter von Hand.')}</p>${l.map((k, i) => `<div class="zeile">${kbild(k.id, 'small')}<span class="txt"><b>${kname(k)}</b>${E.offen(k).map(x => `<small>${mana(x.zeile)}</small>`).join('')}</span><button data-b="k" data-i="${i}">${tx('Erklären')}</button></div>`).join('') || `<p class="gut">${tx('Alles verstanden.')}</p>`}${alle > l.length ? `<p class="klein">${tx('und {n} weitere', { n: alle - l.length })}</p>` : ''}<div class="reihe fuss"><button data-b="zu">${tx('Fertig')}</button></div>`, { k: b => karteBlatt(l[+b.dataset.i], auf) });
   };
   auf();
 }
@@ -49,7 +50,7 @@ export function karteBlatt(k, zurueck, entwurf = new Map()) {
           : `<div class="reihe"><button class="haupt" data-b="aendern" data-i="${i}">${tx('Selbst erklären')}</button><button data-b="hand" data-i="${i}">${tx('Geht nicht')}</button></div>`;
     return `<div class="feld"><p class="klein">${l.some(y => y.k.name !== l[0].k.name) ? `${esc(x.k.name)}: ` : ''}${t?.faehigkeiten && !v ? tx('Diesen Teil hast du erklärt:') : tx('Diesen Teil verstehe ich nicht:')}</p><p class="regel"><b>${mana(x.zeile)}</b></p>${inhalt}</div>`;
   };
-  zeigBlatt(`<div class="gross mittel">${kbild(k.id)}</div><h2>${esc(name(k))}</h2>${l.map(teil).join('') || `<p class="gut">${tx('Alles verstanden.')}</p>`}<p class="klein">${tx('Ganzer Text:')} ${mana(k.text)}</p><div class="reihe fuss">${l.length ? `<button data-b="ki">${tx('KI fragen')}</button>` : ''}<button data-b="fertig">${zurueck ? tx('Zurück') : tx('Fertig')}</button></div>`, {
+  zeigBlatt(`<div class="gross mittel">${kbild(k.id)}</div><h2>${kname(k)}</h2>${l.map(teil).join('') || `<p class="gut">${tx('Alles verstanden.')}</p>`}<p class="klein">${tx('Ganzer Text:')} ${mana(k.text)}</p><div class="reihe fuss">${l.length ? `<button data-b="ki">${tx('KI fragen')}</button>` : ''}<button data-b="fertig">${zurueck ? tx('Zurück') : tx('Fertig')}</button></div>`, {
     aendern: b => { const x = l[+b.dataset.i]; editor(k, x, (entwurf.get(x.zeile) || x.teil)?.faehigkeiten, nochmal, t => { if (setze(x.zeile, t)) nochmal(); }); },
     hand: b => { if (setze(l[+b.dataset.i].zeile, { hand: true })) nochmal(); }, weg: b => { if (setze(l[+b.dataset.i].zeile, null)) nochmal(); },
     nimm: b => { const z = l[+b.dataset.i].zeile, { zeile, ...t } = entwurf.get(z); if (setze(z, t)) nochmal(); }, verwerfen: b => { entwurf.delete(l[+b.dataset.i].zeile); nochmal(); },

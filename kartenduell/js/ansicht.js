@@ -9,9 +9,9 @@ import * as SI from './sicherung.js';
 import { fachText } from './faecher.js';
 import * as O from './offline.js';
 import { tx, ORT, SPRACHE } from './i18n.js';
-import { $, esc, melde, zeigBlatt, schliess, kbild, mz, mzk, kopier } from './ui.js';
+import { $, esc, melde, zeigBlatt, schliess, kbild, kname, mz, mzk, kopier } from './ui.js';
 
-const K = S.karten, preis = x => S.preis(x.id, x.foil), name = k => k?.druck || k?.name || tx('Unbekannte Karte');
+const K = S.karten, preis = x => S.preis(x.id, x.foil), name = k => kname(k, tx('Unbekannte Karte'));
 const zahl = l => l.reduce((a, x) => a + x.n, 0);
 let app, haken = new Set();   // {Z, sichern, zeig, aktDeck, ladeDatei, format}
 export const start = a => { app = a; const o = a.Z.opt; o.filter = { ...SA.leererFilter(), ...o.filter }; o.ablage = { ...F.standard(), ...o.ablage }; o.hausregeln ||= []; o.sort ||= 'name'; };
@@ -43,7 +43,7 @@ function filterWeg() { app.Z.opt.filter = SA.leererFilter(); app.sichern('opt');
 const cfg = () => app.Z.opt.ablage;
 export const offen = () => zahl(F.plane(app.Z.sammlung, K, cfg(), preis));
 const schluessel = t => `${t.i}|${t.fach}`;
-const kartenZeile = (t, extra, vorne = '') => { const x = app.Z.sammlung[t.i], k = K.get(x.id); return `<div class="zeile">${vorne}${kbild(x.id, 'small')}<span class="txt">${t.n} × ${esc(name(k))}${x.foil ? ' (Foil)' : ''}${x.proxy ? ' (Proxy)' : ''}<small>${extra}</small></span>${t.vorschlag || t.behalten ? `<button data-a="behalten" data-i="${t.i}">${tx('Behalten')}</button>` : ''}</div>`; };
+const kartenZeile = (t, extra, vorne = '') => { const x = app.Z.sammlung[t.i], k = K.get(x.id); return `<div class="zeile">${vorne}${kbild(x.id, 'small')}<span class="txt">${t.n} × ${name(k)}${x.foil ? ' (Foil)' : ''}${x.proxy ? ' (Proxy)' : ''}<small>${extra}</small></span>${t.vorschlag || t.behalten ? `<button data-a="behalten" data-i="${t.i}">${tx('Behalten')}</button>` : ''}</div>`; };
 export function seiteEin() {
   const c = cfg(), l = F.plane(app.Z.sammlung, K, c, preis), besser = F.besserWoanders(app.Z.sammlung, K, c, preis), txt = (a, b) => a.fach.localeCompare(b.fach, 'de', { numeric: true });
   const ohne = app.Z.sammlung.filter(x => !x.fach && !K.has(x.id)).length, sicht = [...l].sort(txt).slice(0, 200);
@@ -110,7 +110,7 @@ const artName = a => O.ARTEN[a] === 'gross' ? tx('alle Drucke') : tx('ein Druck 
 export function offlineFeld() {
   const stand = laeuft ? `<p id="offStand" aria-live="polite">${esc(laeuft.text)}</p><progress id="offBalken" max="1" ${laeuft.anteil == null ? '' : `value="${laeuft.anteil}"`}></progress><div class="reihe"><button class="weg" data-a="offlineStopp">${tx('Abbrechen')}</button></div>`
     : `${paket ? `<p class="gut">${tx('Geladen: {n} Karten ({art}), Stand {datum}.', { n: paket.anzahl.toLocaleString(ORT), art: artName(paket.typ), datum: new Date(paket.stand).toLocaleDateString(ORT) })}</p>` : ''}<div class="reihe"><button class="haupt" data-a="offlineWahl">${paket ? tx('Offline-Paket erneuern') : tx('Offline-Paket laden')}</button>${paket ? `<button class="weg" data-a="offlineWeg">${tx('Paket löschen')}</button>` : ''}</div>`;
-  return `<div class="feld" id="offline"><h2>${tx('Ohne Netz')}</h2><p class="klein">${tx('Mit dem Offline-Paket gehen Namenssuche, Eintippen und Texterkennung auch ohne Internet. Kartenbilder, deutsche Namen und neue Preise brauchen weiter Netz.')}</p>${stand}</div>`;
+  return `<div class="feld" id="offline"><h2>${tx('Ohne Netz')}</h2><p class="klein">${tx('Mit dem Offline-Paket gehen Namenssuche, Eintippen und Texterkennung auch ohne Internet. Neue Preise und Kartenbilder, die du noch nie gesehen hast, brauchen weiter Netz. Deutsche Kartentexte bleiben gespeichert, sobald sie einmal geladen sind.')}</p>${stand}</div>`;
 }
 const zeigStand = (text, anteil) => { if (!laeuft) return; laeuft.text = text; laeuft.anteil = anteil; const p = $('#offStand'), b = $('#offBalken'); if (p) p.textContent = text; if (b) anteil == null ? b.removeAttribute('value') : b.value = anteil; };
 async function offlineWahl() {

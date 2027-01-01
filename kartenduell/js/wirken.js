@@ -8,6 +8,7 @@ import * as C from './computer.js';
 import * as Z from './zugregeln.js';
 import { lies } from './texte.js';
 import { vorn } from './scryfall.js';
+import { zeigName } from './deutsch.js';
 import { tx } from './i18n.js';
 
 export const welt = (w, S) => ({ alle: w?.alle || { [S.pid]: S }, K: w?.K, sag: w?.sag || (() => {}), name: w?.name || (p => p), wen: w?.wen || w?.name || (p => p), warte: !!w?.warte, stapel: w?.stapel || null, mensch: w?.mensch || null, tiefe: w?.tiefe || 0, zufall: w?.zufall || T.zufall });
@@ -23,7 +24,7 @@ export const ist = (c, K, art) => {
 export const faehigkeiten = (c, K) => { const k = !c.zu && K.get(c.id); return k ? lies(Z.seite(k, c.seite || c.rueck ? 1 : 0) || k) : null; };
 /** führt die App die Karten dieses Spielers aus? */
 const selbst = (W, pid) => !!W.alle[pid]?.stufe || (!!pid && W.mensch === pid && !!W.stapel);
-export const kartenName = (c, K) => c.name || K.get(c.id)?.druck || K.get(c.id)?.name || tx('eine Karte');
+export const kartenName = (c, K) => c.name || zeigName(K.get(c.id)) || tx('eine Karte');
 const finde = (W, u) => { for (const [pid, S] of Object.entries(W.alle)) { const c = S.bf.find(c => c.u === u); if (c) return { pid, S, c }; } return null; };
 const gegner = (W, pid) => Object.keys(W.alle).filter(p => p !== pid && !C.verloren(W.alle[p]));
 export const kreaturenVon = (W, pids) => pids.flatMap(pid => W.alle[pid].bf.map(c => ({ pid, S: W.alle[pid], c, w: C.werte(c, W.K) })).filter(x => x.w));

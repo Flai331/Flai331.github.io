@@ -14,7 +14,7 @@ export async function ladeKarten() { for (const k of await hol('karten', [])) ka
 export const warte = ms => new Promise(r => setTimeout(r, ms));
 let kette = Promise.resolve();
 /** Anfrage in die Warteschlange; null bei „nicht gefunden“ */
-function frag(pfad, post) {
+export function frag(pfad, post) {
   const lauf = kette.then(async () => {
     for (let versuch = 0; ; versuch++) {
       let r;
@@ -23,7 +23,7 @@ function frag(pfad, post) {
       } catch { throw Error(tx('Scryfall ist nicht erreichbar. Prüfe deine Internetverbindung.')); }
       if (r.status === 404) return null;
       if (r.status === 429 && versuch < 2) { await warte(31000); continue; }
-      if (!r.ok) throw Error(tx('Scryfall antwortet gerade nicht richtig (Fehler {n}).', { n: r.status }));
+      if (!r.ok) throw Object.assign(Error(tx('Scryfall antwortet gerade nicht richtig (Fehler {n}).', { n: r.status })), { status: r.status });
       return r.json();
     }
   });

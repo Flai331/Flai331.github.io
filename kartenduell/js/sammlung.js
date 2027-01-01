@@ -1,6 +1,7 @@
 // Sammlung: Zustand, Suche, Filter und Sortierung. Ohne Oberfläche.
 // Exemplar = {id, n, foil, lang, zustand, notiz?, proxy?, fach?}
 import { vorn } from './scryfall.js';
+import { de, nameDe, zeigName } from './deutsch.js';
 import { tx } from './i18n.js';
 
 export const ZUSTAENDE = ['Mint', 'Near Mint', 'Excellent', 'Good', 'Light Played', 'Played', 'Poor'];
@@ -23,14 +24,14 @@ export function passt(x, k, f) {
     && g('typen', t => typ.includes(t)) && g('sets', s => k.set === s)
     && g('foil', w => (w === 'foil') === !!x.foil) && g('zustand', z => zustandNorm(x.zustand) === (z === 'ohne' ? '' : z));
 }
-export const sucht = (x, k, text) => { const s = text.trim().toLowerCase(); return !s || [k?.name, k?.druck, k?.typ, k?.set, k?.setName, x.notiz].some(t => t?.toLowerCase().includes(s)); };
+export const sucht = (x, k, text) => { const s = text.trim().toLowerCase(); return !s || [k?.name, k?.druck, nameDe(x.id), de(x.id)?.s.map(s => s.t).join(' '), k?.typ, k?.set, k?.setName, x.notiz].some(t => t?.toLowerCase().includes(s)); };
 
 export const SORTEN = { name: tx('Nach Name'), preis: tx('Teuerste zuerst'), neu: tx('Neueste zuerst'), farbe: tx('Nach Farbe'), anzahl: tx('Nach Anzahl'), set: tx('Nach Set und Nummer'), fach: tx('Nach Fach') };
 const farbRang = k => { const f = k?.farben || []; return !k ? 8 : f.length > 1 ? 5 : f.length ? 'WUBRG'.indexOf(f[0]) : 6; };
 /** preis(x) -> Euro oder null */
 export function sortiere(l, sorte, karten, preis) {
   if (sorte === 'neu') return [...l].reverse();
-  const k = x => karten.get(x.id), name = x => k(x)?.druck || k(x)?.name || '', txt = (a, b) => a.localeCompare(b, 'de', { numeric: true });
+  const k = x => karten.get(x.id), name = x => zeigName(k(x)), txt = (a, b) => a.localeCompare(b, 'de', { numeric: true });
   const nachName = (a, b) => txt(name(a), name(b));
   const f = { preis: (a, b) => (b.proxy ? 0 : preis(b) || 0) - (a.proxy ? 0 : preis(a) || 0), farbe: (a, b) => farbRang(k(a)) - farbRang(k(b)), anzahl: (a, b) => b.n - a.n,
     set: (a, b) => txt(k(a)?.set || '', k(b)?.set || '') || txt(k(a)?.nr || '', k(b)?.nr || ''), fach: (a, b) => !a.fach - !b.fach || txt(a.fach || '', b.fach || '') }[sorte];

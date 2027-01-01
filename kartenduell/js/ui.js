@@ -1,4 +1,5 @@
 import { karten, bild } from './scryfall.js';
+import * as D from './deutsch.js';
 import { tx, ORT } from './i18n.js';
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,10 +14,27 @@ export function blattStart() {
   b.addEventListener('click', e => { if (Date.now() < +b.dataset.ab) return; if (e.target === b) return schliess(); const k = e.target.closest('[data-b]'); if (!k || k.disabled) return; if (k.dataset.b === 'zu') return schliess(); b.tun[k.dataset.b]?.(k, e); });
   b.addEventListener('close', () => { const f = beimZu; beimZu = null; f?.(); });
 }
+/** Adresse des Kartenbilds: deutscher Druck, wenn es ihn gibt; echt: nur das Bild genau dieses Drucks */
+function bildQuelle(id, gross, hinten, echt) { const d = D.de(id), nimm = d?.b && !(hinten && !d.r) && !(echt && d.fremd); return bild(nimm ? d.b : id, gross, hinten ? 'back' : 'front'); }
+/** Kartenname als HTML; wird ausgetauscht, sobald der deutsche Name da ist */
+export const kname = (k, sonst = '') => k ? `<span data-kn="${esc(k.id)}">${esc(D.zeigName(k))}</span>` : esc(sonst);
 /** Kartenbild mit Name darunter, falls das Bild nicht lädt */
-export const kbild = (id, gross = 'normal', rueck, name) => { const k = karten.get(id); return `<span class="kb"><i>${esc(name || k?.name || tx('Karte'))}</i>${id ? `<img alt="" loading="lazy" draggable="false" src="${bild(id, gross, rueck && k?.rueck ? 'back' : 'front')}">` : ''}</span>`; };
-// fehlende Bilder ausblenden, dann ist der Name zu sehen
-document.addEventListener('error', e => { if (e.target.matches?.('.kb img')) e.target.style.display = 'none'; }, true);
+export const kbild = (id, gross = 'normal', rueck, name, echt) => {
+  const k = karten.get(id), hinten = !!(rueck && k?.rueck); if (id) D.wuensche([id], true);
+  return `<span class="kb"><i>${name || !k ? esc(name || tx('Karte')) : kname(k)}</i>${id ? `<img alt="" loading="lazy" draggable="false" data-k="${esc(id)}" data-g="${gross}"${hinten ? ' data-h="1"' : ''}${echt ? ' data-echt="1"' : ''} src="${bildQuelle(id, gross, hinten, echt)}">` : ''}</span>`;
+};
+/** deutsche Angaben sind da: an Ort und Stelle austauschen. Ein schon sichtbares Bild bleibt stehen, bis das neue geladen ist */
+D.beiNeu(ids => {
+  for (const e of document.querySelectorAll('[data-kn]')) if (ids.has(e.dataset.kn) && D.nameDe(e.dataset.kn)) e.textContent = D.nameDe(e.dataset.kn);
+  for (const e of document.querySelectorAll('img[data-k]')) {
+    const { k, g, h, echt } = e.dataset; if (!ids.has(k)) continue;
+    const neu = bildQuelle(k, g, h, echt); if (e.src === neu) continue;
+    const tausch = () => { e.src = neu; e.style.display = ''; };
+    if (e.complete && e.naturalWidth) { const v = new Image(); v.onload = () => { if (e.isConnected) tausch(); }; v.src = neu; } else tausch();
+  }
+});
+// fehlt das deutsche Bild (zum Beispiel ohne Netz), das eigene nehmen; fehlt auch das, ist der Name zu sehen
+document.addEventListener('error', e => { const t = e.target; if (!t.matches?.('.kb img')) return; const { k, g, h } = t.dataset, eigen = k && bild(k, g, h ? 'back' : 'front'); if (eigen && t.src !== eigen) t.src = eigen; else t.style.display = 'none'; }, true);
 // Manafarben auf Deutsch: Weiß, Blau, Schwarz, Rot, Grün
 const FARBNAME = { W: tx('Weiß'), U: tx('Blau'), B: tx('Schwarz'), R: tx('Rot'), G: tx('Grün') };
 export const mana = s => esc(s).replace(/\{([^}]+)\}/g, (_, m) => FARBNAME[m] ? `<b class="ma ma-${m}">${FARBNAME[m]}</b>` : `<b class="ma ma-x">${m.replace(/[WUBRG]/g, f => FARBNAME[f])}</b>`);

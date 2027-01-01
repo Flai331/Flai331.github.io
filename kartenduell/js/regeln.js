@@ -1,5 +1,6 @@
 // Deckbauregeln prüfen. Reine Funktionen: deck = {karten: [{id, n, zone}]}, karten = Map id -> schlanke Karte.
 import { vorn } from './scryfall.js';
+import { zeigName } from './deutsch.js';
 import { tx } from './i18n.js';
 
 export const FORMATE = { commander: 'Commander', normal: tx('Normal (60 Karten, frei)'), standard: 'Standard', pioneer: 'Pioneer', modern: 'Modern' };
@@ -7,7 +8,7 @@ const LAND = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest',
 export const LANDNAME = { Plains: tx('Ebene'), Island: tx('Insel'), Swamp: tx('Sumpf'), Mountain: tx('Gebirge'), Forest: tx('Wald'), Wastes: tx('Ödland') };
 const summe = l => l.reduce((a, x) => a + x.n, 0);
 const typ = k => vorn(k?.typ);
-const anzeige = k => k.druck || k.name;
+const anzeige = zeigName;
 export const istBasis = k => /\bBasic\b/.test(typ(k)) && /\bLand\b/.test(typ(k));
 export const haupttyp = k => ['Creature', 'Land', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle'].find(t => typ(k).includes(t)) || '';
 /** höchstens so viele Karten dieses Namens */
