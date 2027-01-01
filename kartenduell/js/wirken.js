@@ -1,12 +1,14 @@
 // Führt die von texte.js gelesenen Fähigkeiten aus. Ohne Oberfläche.
-// welt = { alle: {pid: Zustand}, K, sag(text), name(pid), warte: bool (Zauber bleiben auf dem Stapel), zufall }
+// welt = { alle: {pid: Zustand}, K, sag(text), name(pid), warte: bool (Zauber bleiben auf dem Stapel), zufall, stapel }
+// stapel: Liste (405). Ist sie da, kommen Zauber und Fähigkeiten als Einträge darauf, statt gleich zu wirken; verrechne() löst einen Eintrag ab.
+// Eintrag: { id, art: 'zauber', pid, u, ziele, x, an, offspring, hand, gegen } oder { id, art: 'faehig', pid, q: Quelle, fx, ziele, x, jene }
 import * as T from './tisch.js';
 import * as C from './computer.js';
 import { lies } from './texte.js';
 import { vorn } from './scryfall.js';
 import { tx } from './i18n.js';
 
-export const welt = (w, S) => ({ alle: w?.alle || { [S.pid]: S }, K: w?.K, sag: w?.sag || (() => {}), name: w?.name || (p => p), wen: w?.wen || w?.name || (p => p), warte: !!w?.warte, zufall: w?.zufall || T.zufall });
+export const welt = (w, S) => ({ alle: w?.alle || { [S.pid]: S }, K: w?.K, sag: w?.sag || (() => {}), name: w?.name || (p => p), wen: w?.wen || w?.name || (p => p), warte: !!w?.warte, stapel: w?.stapel || null, tiefe: w?.tiefe || 0, zufall: w?.zufall || T.zufall });
 const KW = { flying: tx('fliegt'), reach: tx('Reichweite'), vigilance: tx('Wachsamkeit'), haste: tx('Eile'), trample: tx('Trampelschaden'), deathtouch: tx('Todesberührung'), 'first strike': tx('Erstschlag'), 'double strike': tx('Doppelschlag'), lifelink: tx('Lebensverknüpfung'), menace: tx('bedrohlich'), indestructible: tx('unzerstörbar'), unblockbar: tx('unblockbar'), hexproof: tx('Fluchsicher'), prowess: tx('Bravour') };
 const typZeile = (c, K) => String(c.marke && !c.id ? `creature token ${c.name}` : K.get(c.id)?.typ || '').split(' // ')[0].toLowerCase();
 export const ist = (c, K, art) => {
@@ -23,6 +25,18 @@ const gegner = (W, pid) => Object.keys(W.alle).filter(p => p !== pid && !C.verlo
 export const kreaturenVon = (W, pids) => pids.flatMap(pid => W.alle[pid].bf.map(c => ({ pid, S: W.alle[pid], c, w: C.werte(c, W.K) })).filter(x => x.w));
 /** wie wichtig eine Kreatur ist */
 export const gewicht = w => 2 * w.st + w.wd + (w.flug ? 2 : 0) + (w.todes ? 2 : 0) + (w.lebens ? 1 : 0) + (w.trampel ? 1 : 0) + (w.doppel ? w.st : 0) + (w.wert || 0) / 2;
+
+/** Eintrag auf den Stapel legen */
+export const lege = (W, e) => { W.stapel.push({ id: Math.random().toString(36).slice(2, 10), ...e }); return W.stapel.at(-1); };
+/** Fähigkeit auf den Stapel legen oder, ohne Stapel, gleich ausführen. ausgeloest: Auslöser kommen gemeinsam in Zugreihenfolge (603.3b) */
+export function nutze(W, pid, c, fx, o = {}, ausgeloest) {
+  if (!W.stapel) return fuehre(W, pid, c, fx, o);
+  const ziele = o.ziele || plane(W, pid, c, fx, o); if (!ziele) { W.sag(tx('{karte}: kein gültiges Ziel.', { karte: kartenName(c, W.K) })); return false; }
+  if (!o.bezahlt) zahleWard(W, pid, ziele);
+  const q = { u: c.u, id: c.id, own: c.own, ...(c.marke ? { marke: 1, name: c.name, pt: c.pt, farbe: c.farbe } : {}) };
+  lege(W, { art: 'faehig', pid, q, fx, ziele, tiefe: (W.tiefe || 0) + 1, ...(o.x ? { x: o.x } : {}), ...(o.jene ? { jene: o.jene } : {}), ...(ausgeloest ? { ausgeloest: 1, neu: 1 } : {}) });
+  return true;
+}
 
 // ---- statische Boni, Anlagen, Zustandsprüfungen ----
 function trifft(S, K, wenn) {
@@ -289,7 +303,9 @@ export function fuehre(W, pid, quelle, fx, o = {}) {
       const c = S.lib.shift(); if (!c) continue;
       c.impuls = (S.runde || 0) + 1; S.ex.push(c);
       W.sag(tx('{karte}: {wer} – {ziel} liegt im Exil und darf bis zum Ende des nächsten Zuges gespielt werden.', { karte: nm, wer: wer(pid), ziel: kartenName(c, K) }));
-    } else if (f.t === 'regenerieren') { /* greift erst beim Zerstören */ }
+    } else if (f.t === 'anlegen') { const a = finde(W, quelle.u)?.c, x = da[0]; if (a && x) { a.an = x.c.u; W.sag(tx('{karte} liegt jetzt an {ziel}.', { karte: nm, ziel: kartenName(x.c, K) })); } }
+    else if (f.t === 'nachwuchs') { const s = T.spielstein(S, { id: quelle.id, pt: '1/1' }); s.neu = 1; W.sag(tx('{karte} erzeugt {n}× {name}.', { karte: nm, n: 1, name: `${nm} 1/1` })); eintritt(W, pid, s); }
+    else if (f.t === 'regenerieren') { /* greift erst beim Zerstören */ }
   }
   return gefruchtet || !verpufft;
 }
@@ -305,7 +321,7 @@ export function ausloese(W, pid, c, zeit, o = {}) {
     W.tiefe = (W.tiefe || 0) + 1;
     // Auslöser mit Pflichtziel ohne Ziel verfallen still
     const ziele = plane(W, pid, c, a.fx, o);
-    if (ziele) fuehre(W, pid, c, a.fx, { ...o, ziele }); else W.sag(tx('{karte}: kein gültiges Ziel.', { karte: kartenName(c, W.K) }));
+    if (ziele) nutze(W, pid, c, a.fx, { ...o, ziele }, true); else W.sag(tx('{karte}: kein gültiges Ziel.', { karte: kartenName(c, W.K) }));
     W.tiefe--;
   }
 }
@@ -327,7 +343,7 @@ export function eintritt(W, pid, c) {
     if (a.t !== 'anderer' || (q.u === c.u && !a.filter.selbstAuch) || !S.bf.includes(c)) continue;
     const jetzt = C.werte(c, W.K);
     if ((a.filter.stMax !== undefined && jetzt.st > a.filter.stMax) || (a.filter.zaeh && jetzt.wd <= jetzt.st)) continue;
-    fuehre(W, pid, q, a.fx, { jene: c.u });
+    nutze(W, pid, q, a.fx, { jene: c.u }, true);
   }
 }
 /** ein Nichtkreaturzauber wurde gewirkt: Bravour und ähnliche Auslöser */
@@ -336,14 +352,29 @@ export function zauberGewirkt(W, pid, k) {
   berechne(W);
   for (const c of [...W.alle[pid].bf]) {
     const w = C.werte(c, W.K);
-    if (w?.kw.has('prowess')) { const b = c.bis ||= { st: 0, wd: 0, kw: [] }; b.st++; b.wd++; }
+    if (w?.kw.has('prowess') && W.stapel) nutze(W, pid, c, [{ t: 'pump', st: 1, wd: 1, kw: [], selbst: true }], { ziele: [[]] }, true);
+    else if (w?.kw.has('prowess')) { const b = c.bis ||= { st: 0, wd: 0, kw: [] }; b.st++; b.wd++; }
     ausloese(W, pid, c, 'zauber');
   }
 }
-/** Zauber vom Stapel abhandeln. s = {pid, u, ziele, x} */
+/** Eintrag vom Stapel abhandeln (608). s = {pid, u, ziele, x, …} */
 export function verrechne(W, s) {
-  const S = W.alle[s.pid], c = S.st.find(c => c.u === s.u); if (!c) return;
+  const S = W.alle[s.pid];
+  if (s.art === 'faehig') {   // die Quelle darf inzwischen weg sein (113.7a)
+    if (s.tiefe > 7) return;
+    W.tiefe = s.tiefe; fuehre(W, s.pid, finde(W, s.q.u)?.c || s.q, s.fx, { ziele: s.ziele, x: s.x, jene: s.jene, bezahlt: true });
+    return aktualisiere(W);
+  }
+  const c = S.st.find(c => c.u === s.u); if (!c) return;
   const f = faehigkeiten(c, W.K);
+  if (!/\b(Instant|Sorcery)\b/.test(vorn(W.K.get(c.id)?.typ))) {   // bleibende Karte kommt ins Spiel (608.3)
+    const x = s.an && finde(W, s.an);
+    if (s.an && !(x && (x.w = C.werte(x.c, W.K), erlaubt(W, s.pid, { art: 'creature' }, x, c)))) { W.sag(tx('{karte}: das Ziel ist nicht mehr gültig.', { karte: kartenName(c, W.K) })); return entferne(W, S, c, 'gy'); }
+    T.bewege(S, s.u, 'bf'); c.neu = 1; if (s.an) c.an = s.an;
+    eintritt(W, s.pid, c); meldeOffen(W, c);
+    if (s.offspring) nutze(W, s.pid, c, [{ t: 'nachwuchs' }], { ziele: [[]] }, true);
+    return aktualisiere(W);
+  }
   if (f?.spruch.length) fuehre(W, s.pid, c, f.spruch, { ziele: s.ziele, x: s.x, bezahlt: true });
   T.bewege(S, s.u, c.chef ? 'cz' : 'gy');
   meldeOffen(W, c);

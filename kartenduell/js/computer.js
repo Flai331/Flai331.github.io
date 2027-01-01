@@ -188,12 +188,20 @@ export function nutzen(W, S, c, k, f, stufe, wann, frei) {
   if (wann === 'haupt' && stufe >= 3 && spontan(k) && g < 10) return null;
   return { ziele, x, g };
 }
+/** Zauber als Eintrag auf den Stapel: erst die Karte, darüber die Auslöser vom Wirken (601.2i) */
+function stapele(W, S, c, k, e) {
+  const r = T.bewege(S, c.u, 'st'), wen = e.an ? W_.zielText(W, [[{ u: e.an }]]) : W_.zielText(W, e.ziele || []);
+  const text = wen ? tx('wirkt {karte} auf {ziel}.', { karte: name(r.karte, W.K), ziel: wen }) : tx('wirkt {karte}.', { karte: name(r.karte, W.K) });
+  W.sag(`${W.name(S.pid)} ${text}`); W_.lege(W, { art: 'zauber', pid: S.pid, u: c.u, text, ...e }); W_.zauberGewirkt(W, S.pid, k);
+  return { karte: r.karte, zauber: true, gestapelt: true, gemeldet: true, text };
+}
 /** den gewählten Zauber auf den Stapel legen (oder ohne Menschen gleich abhandeln) */
 function wirke(W, S, c, k, mit, n, x = 0) {
   mit.forEach(l => { l.c.tap = 1; });
   if (x) zahle(S, W.K, '', x);
   W_.zahleWard(W, S.pid, n.ziele);
   if (S.cz.includes(c)) S.steuer++;
+  if (W.stapel) return stapele(W, S, c, k, { ziele: n.ziele, x: n.x });
   const r = T.bewege(S, c.u, 'st'), wen = W_.zielText(W, n.ziele);
   W_.zauberGewirkt(W, S.pid, k);
   const stapel = { pid: S.pid, u: c.u, ziele: n.ziele, x: n.x };
@@ -231,7 +239,9 @@ export function zaubern(S, K, stufe = 2, zufall = T.zufall, w) {
   if (wahl.n) return wirke(W, S, c, k, wahl.mit, wahl.n, wahl.n.x);
   wahl.mit.forEach(l => { l.c.tap = 1; });
   if (S.cz.includes(c)) S.steuer++;
-  const zauber = istZauber(k), r = T.bewege(S, c.u, zauber ? 'gy' : 'bf'), karte = r.karte;
+  const zauber = istZauber(k);
+  if (W.stapel) return stapele(W, S, c, k, { ...(zauber ? { hand: 1 } : {}), ...(wahl.an ? { an: wahl.an } : {}), ...(!zauber && f.offspring && zahle(S, K, f.offspring) ? { offspring: 1 } : {}) });
+  const r = T.bewege(S, c.u, zauber ? 'gy' : 'bf'), karte = r.karte;
   delete karte.impuls;
   if (!zauber) { karte.neu = 1; if (wahl.an) karte.an = wahl.an; }
   const wen = wahl.an ? W_.zielText(W, [[{ u: wahl.an }]]) : '';
@@ -251,38 +261,53 @@ export function nebenbei(S, K, stufe = 2, w) {
   for (const c of S.bf) {
     const f = W_.faehigkeiten(c, K); if (!f?.equip || (c.an && S.bf.some(x => x.u === c.an))) continue;
     const t = traeger(W, S.pid, c, f, stufe);
-    if (t && zahle(S, K, f.equip)) { c.an = t.c.u; W_.aktualisiere(W); return tx('rüstet {ziel} mit {karte} aus.', { ziel: name(t.c, K), karte: name(c, K) }); }
+    if (t && zahle(S, K, f.equip)) { if (W.stapel) { W_.nutze(W, S.pid, c, [{ t: 'anlegen', ziel: { art: 'creature', seite: 'eigen' } }], { ziele: [[{ pid: S.pid, u: t.c.u }]] }); return tx('rüstet {ziel} mit {karte} aus.', { ziel: name(t.c, K), karte: name(c, K) }); } c.an = t.c.u; W_.aktualisiere(W); return tx('rüstet {ziel} mit {karte} aus.', { ziel: name(t.c, K), karte: name(c, K) }); }
   }
   if (stufe >= 2) for (const c of S.hand) {
     const k = K.get(c.id); if (!k || istLand(k)) continue;
     const f = lies(k);
-    if (f.cycling && !bezahle(k.kosten, 0, quellen(S, K)) && S.bf.filter(x => istLand(K.get(x.id))).length >= 3 && zahle(S, K, f.cycling)) { T.bewege(S, c.u, 'gy'); if (!T.zieh(S)) S.leer = 1; return tx('wandelt {karte} um und zieht eine Karte.', { karte: name(c, K) }); }
+    if (f.cycling && !bezahle(k.kosten, 0, quellen(S, K)) && S.bf.filter(x => istLand(K.get(x.id))).length >= 3 && zahle(S, K, f.cycling)) { T.bewege(S, c.u, 'gy'); W_.nutze(W, S.pid, c, [{ t: 'zieh', n: 1 }], { ziele: [[]] }); return tx('wandelt {karte} um und zieht eine Karte.', { karte: name(c, K) }); }
   }
   return null;
 }
+/** eine Fähigkeit einmal aktivieren: 0 geht nicht, 1 gern noch einmal, 2 fertig */
+function aktiviere(W, S, c, a) {
+  const K = W.K;
+  if (!S.bf.includes(c) || (a.tappen && (c.tap || (c.neu && werte(c, K) && !werte(c, K).eile)))) return 0;
+  if (a.leben && S.leben <= a.leben + 5) return 0;
+  if (a.opfern && a.fx.every(e => e.t === 'leben') && S.leben > 17) return 0;
+  const quelleFrei = quellen(S, K).filter(q => q.c !== c), mit = a.mana ? bezahle(a.mana, 0, quelleFrei) : [];
+  const ziele = mit && W_.plane(W, S.pid, c, a.fx, {});
+  if (!ziele || a.fx.some((e, j) => e.ziel && !ziele[j]?.length)) return 0;
+  mit.forEach(l => { l.c.tap = 1; }); if (a.tappen) c.tap = 1; if (a.leben) S.leben -= a.leben;
+  if (a.opfern) { W_.entferne(W, S, c, 'gy'); W.sag(tx('{name} opfert {karte}.', { name: W.name(S.pid), karte: name(c, K) })); }
+  W_.nutze(W, S.pid, c, a.fx, { ziele });
+  if (a.opfern) { W_.ausloese(W, S.pid, c, 'opfer'); W_.ausloese(W, S.pid, c, 'tod'); return 2; }
+  return !a.mana && !a.tappen ? 2 : 1;
+}
+const nichtJetzt = a => a.fx.some(e => ['pump', 'regenerieren', 'tappen', 'enttappen'].includes(e.t));
 /** am Ende des eigenen Zuges übriges Mana für Fähigkeiten nutzen */
 export function zugEnde(S, K, stufe = 2, w, zufall = T.zufall) {
   const W = W_.welt({ ...w, K, zufall }, S); W_.berechne(W);
-  for (const c of [...S.bf]) {
-    const f = W_.faehigkeiten(c, K);
-    for (const a of f?.aktiv || []) {
-      if (a.fx.some(e => ['pump', 'regenerieren', 'tappen', 'enttappen'].includes(e.t)) || (stufe === 1 && zufall(2))) continue;
-      for (let i = 0; i < 5 && S.bf.includes(c) && !(a.tappen && (c.tap || (c.neu && werte(c, K) && !werte(c, K).eile))); i++) {
-        if (a.leben && S.leben <= a.leben + 5) break;
-        if (a.opfern && a.fx.every(e => e.t === 'leben') && S.leben > 17) break;
-        const quelleFrei = quellen(S, K).filter(q => q.c !== c), mit = a.mana ? bezahle(a.mana, 0, quelleFrei) : [];
-        const ziele = mit && W_.plane(W, S.pid, c, a.fx, {});
-        if (!ziele || a.fx.some((e, j) => e.ziel && !ziele[j]?.length)) break;
-        mit.forEach(l => { l.c.tap = 1; }); if (a.tappen) c.tap = 1; if (a.leben) S.leben -= a.leben;
-        if (a.opfern) { W_.entferne(W, S, c, 'gy'); W.sag(tx('{name} opfert {karte}.', { name: W.name(S.pid), karte: name(c, K) })); }
-        W_.fuehre(W, S.pid, c, a.fx, { ziele });
-        if (a.opfern) { W_.ausloese(W, S.pid, c, 'opfer'); W_.ausloese(W, S.pid, c, 'tod'); break; }
-        if (!a.mana && !a.tappen) break;
-      }
-    }
+  for (const c of [...S.bf]) for (const a of W_.faehigkeiten(c, K)?.aktiv || []) {
+    if (nichtJetzt(a) || (stufe === 1 && zufall(2))) continue;
+    for (let i = 0; i < 5 && aktiviere(W, S, c, a) === 1; i++);
   }
   for (const c of [...S.bf]) W_.ausloese(W, S.pid, c, 'endsegment');
   W_.aktualisiere(W);
+}
+/** dasselbe in Schritten über den Stapel: erst die Auslöser des Endsegments … */
+export function endsegment(S, K, w) { const W = W_.welt({ ...w, K }, S); delete S.akt; W_.berechne(W); for (const c of [...S.bf]) W_.ausloese(W, S.pid, c, 'endsegment'); }
+/** … dann je Aufruf eine Fähigkeit; false, wenn nichts mehr geht */
+export function naechsteFaehigkeit(S, K, stufe = 2, w, zufall = T.zufall) {
+  const W = W_.welt({ ...w, K, zufall }, S), zahl = S.akt ||= {}; W_.berechne(W);
+  for (const c of [...S.bf]) for (const [i, a] of (W_.faehigkeiten(c, K)?.aktiv || []).entries()) {
+    const nr = `${c.u}:${i}`; if (nichtJetzt(a) || (zahl[nr] || 0) >= 5) continue;
+    if (stufe === 1 && zahl[nr] === undefined && zufall(2)) { zahl[nr] = 5; continue; }
+    const r = aktiviere(W, S, c, a); zahl[nr] = r === 1 ? (zahl[nr] || 0) + 1 : 5;
+    if (r) { W.sag(tx('{name} nutzt {karte}.', { name: W.name(S.pid), karte: name(c, K) })); return true; }
+  }
+  return false;
 }
 /** Spontanzauber im gegnerischen Zug (Entfernung, Schaden, Biss); Ergebnis wie zaubern() oder null */
 export function antwort(S, K, stufe, w, nurAngreifer) {
@@ -299,15 +324,17 @@ export function antwort(S, K, stufe, w, nurAngreifer) {
   }
   return null;
 }
-/** Gegenzauber gegen eine Karte eines anderen: {karte, zahlt} oder null; Mana und Karte werden verbraucht */
-export function konter(S, K, k, stufe, w, zufall = T.zufall) {
+/** passt die Einschränkung eines Gegenzaubers („noncreature“, „artifact or enchantment“) auf diesen Zauber? */
+export const gegenPasst = (art, k) => { const t = typ(k); return !art || (art === 'creature' ? /Creature/.test(t) : art === 'noncreature' ? !/Creature/.test(t) : art.split(' or ').some(a => new RegExp(a, 'i').test(t))); };
+/** Gegenzauber gegen eine Karte eines anderen: {karte, zahlt} oder null; Mana und Karte werden verbraucht. ziel: id des Eintrags, wenn es einen Stapel gibt */
+export function konter(S, K, k, stufe, w, zufall = T.zufall, ziel) {
   if (!k || istLand(k) || lies(k).unkonterbar || (stufe === 1 && zufall(3)) || (stufe >= 3 && (k.mw || 0) < 2)) return null;
-  const t = typ(k), passt = art => !art || (art === 'creature' ? /Creature/.test(t) : art === 'noncreature' ? !/Creature/.test(t) : art.split(' or ').some(a => new RegExp(a, 'i').test(t)));
   for (const c of [...S.hand]) {
     const x = K.get(c.id); if (!x || !/\bInstant\b/.test(typ(x))) continue;
     const f = lies(x), g = f.stufe === 'voll' && f.spruch.find(e => e.t === 'gegen');
-    if (!g || !passt(g.art) || !zahle(S, K, x.kosten, aufschlag(S, K, c, x))) continue;
-    const r = T.bewege(S, c.u, 'gy'), W = W_.welt({ ...w, K }, S);
+    if (!g || !gegenPasst(g.art, k) || !zahle(S, K, x.kosten, aufschlag(S, K, c, x))) continue;
+    const W = W_.welt({ ...w, K }, S); if (W.stapel) return stapele(W, S, c, x, { ziele: f.spruch.map(() => []), gegen: { id: ziel, zahlt: g.zahlt } });
+    const r = T.bewege(S, c.u, 'gy');
     for (const e of f.spruch) if (e.t === 'zieh') T.zieh(S, e.n);
     W_.zauberGewirkt(W, S.pid, x);
     return { karte: r.karte, zahlt: g.zahlt };
@@ -322,7 +349,7 @@ export function angriffsAusloeser(W, pid, ids) {
   for (const u of ids) {
     const c = S.bf.find(c => c.u === u); if (!c) continue;
     W_.ausloese(W, pid, c, 'angriff');
-    if (S.stufe) for (const q of [...S.bf]) for (const a of W_.faehigkeiten(q, W.K)?.ausloeser || []) if (a.t === 'eigenerAngriff' && (!a.filter?.mitMarke || c.m.plus)) W_.fuehre(W, pid, q, a.fx, { jene: u });
+    if (S.stufe) for (const q of [...S.bf]) for (const a of W_.faehigkeiten(q, W.K)?.ausloeser || []) if (a.t === 'eigenerAngriff' && (!a.filter?.mitMarke || c.m.plus)) W_.nutze(W, pid, q, a.fx, { jene: u }, true);
   }
   W_.aktualisiere(W);
 }
@@ -377,10 +404,11 @@ export function trick(W, pid, Apid, Dpid, ids, blocks) {
       let n = 0;
       if (!x.b.length) { while (n < 20 && zahle(S, K, a.mana)) n++; }
       else if (x.b.length === 1) { let k = 1; while (k < 10 && !duell({ ...x.w, st: x.w.st + k * e.st }, x.b[0].w).b) k++; if (duell({ ...x.w, st: x.w.st + k * e.st }, x.b[0].w).b && !duell(x.w, x.b[0].w).b && bezahle(a.mana.repeat(k), 0, frei())) while (n < k && zahle(S, K, a.mana)) n++; }
-      for (let i = 0; i < n; i++) W_.fuehre(W, pid, q, a.fx, { ziele: [[]] });
+      for (let i = 0; i < n; i++) W_.nutze(W, pid, q, a.fx, { ziele: [[]] });
       if (n) return { faehigkeit: true };
     } else if (e.alle === 'eigen') {
       let n = 0;
+      if (W.stapel) { if (bringt(e.st, e.wd, e.kw, null) < schwelle || !zahle(S, K, a.mana)) continue; W_.nutze(W, pid, q, a.fx, { ziele: [[]] }); return { faehigkeit: true, mehr: true }; }
       while (n < 5 && bringt(e.st, e.wd, e.kw, null) >= schwelle && zahle(S, K, a.mana)) { n++; W_.fuehre(W, pid, q, a.fx, { ziele: [[]] }); W_.berechne(W); for (const x of liste) { x.w = werte(x.c, K); for (const b of x.b) b.w = werte(b.c, K); } }
       if (n) return { faehigkeit: true };
     }

@@ -299,26 +299,29 @@ const DECKS = [...Object.values(BLB).map(liste)];
 const index = new Map([...K.values()].map(k => [k.id, k]));
 for (const d of CD.DECKS) DECKS.push((await CD.baue(d, index, () => {})).karten);
 let zaehl = {};
-function partie(decks, stufen) {
+/** mitStapel: wie am Tisch, jeder Zauber und jede Fähigkeit wartet und übersteht das Speichern */
+function partie(decks, stufen, mitStapel) {
   const alle = Object.fromEntries(decks.map((d, i) => [`c${i + 1}`, Object.assign(C.neu(`c${i + 1}`, d, 20, K), { stufe: stufen[i] })])), ids = Object.keys(alle), lebt = p => !C.verloren(alle[p]);
-  const w = { alle, sag: () => { zaehl.meldungen = (zaehl.meldungen || 0) + 1; }, name: p => p, warte: false }, groesse = Object.fromEntries(ids.map(p => [p, ['lib', 'hand', 'bf', 'gy', 'ex', 'cz', 'st'].reduce((a, z) => a + alle[p][z].length, 0)]));
+  const w = { alle, sag: () => { zaehl.meldungen = (zaehl.meldungen || 0) + 1; }, name: p => p, warte: false, ...(mitStapel ? { stapel: [] } : {}) }, groesse = Object.fromEntries(ids.map(p => [p, ['lib', 'hand', 'bf', 'gy', 'ex', 'cz', 'st'].reduce((a, z) => a + alle[p][z].length, 0)]));
+  const leer = () => { for (let n = 0; w.stapel?.length; n++) { as(n < 300, 'Stapel wird nicht leer'); const e = JSON.parse(JSON.stringify(w.stapel.pop())); zaehl[e.art] = (zaehl[e.art] || 0) + 1; W.verrechne(W.welt({ ...w, K }, alle[e.pid]), e); } if (w.stapel) for (const p of ids) as.equal(alle[p].st.length, 0, 'Stapel'); };
   let zug = 0;
   for (; zug < 600 && ids.filter(lebt).length > 1; zug++) {
     const me = ids[zug % ids.length]; if (!lebt(me)) continue; const S = alle[me], st = S.stufe, gegner = () => ids.filter(p => p !== me && lebt(p));
-    C.anfang(S, zug > 0, { ...w, K }); C.landLegen(S, K, st, T.zufall, w);
-    let n = 0; while (C.zaubern(S, K, st, T.zufall, w) || C.nebenbei(S, K, st, w)) as(++n < 60, 'Endlosschleife');
+    C.anfang(S, zug > 0, { ...w, K }); leer(); C.landLegen(S, K, st, T.zufall, w); leer();
+    let n = 0; while (C.zaubern(S, K, st, T.zufall, w) || C.nebenbei(S, K, st, w)) { leer(); as(++n < 60, 'Endlosschleife'); }
     const an = C.angriff(S, Object.fromEntries(gegner().map(p => [p, alle[p]])), K, st);
     if (an) {
-      C.angriffsAusloeser(W.welt({ ...w, K }, S), me, an.angreifer);
-      const D = alle[an.ziel], welt = W.welt({ ...w, K }, S); C.antwort(D, K, D.stufe, w, an.angreifer);
+      C.angriffsAusloeser(W.welt({ ...w, K }, S), me, an.angreifer); leer();
+      const D = alle[an.ziel], welt = W.welt({ ...w, K }, S); C.antwort(D, K, D.stufe, w, an.angreifer); leer();
       const u = an.angreifer.filter(u => S.bf.some(c => c.u === u)); W.berechne(welt);
       const blocks = C.blocke(D, u.map(u => { const c = T.karte(S, u); return { c, w: C.werte(c, K) }; }), K, D.stufe, C.bedrohung(D, S, K));
-      C.trick(welt, an.ziel, me, an.ziel, u, blocks); C.trick(welt, me, me, an.ziel, u, blocks);
-      C.kampf(S, D, u, blocks, K, alle, w);
+      C.trick(welt, an.ziel, me, an.ziel, u, blocks); leer(); C.trick(welt, me, me, an.ziel, u, blocks); leer();
+      C.kampf(S, D, u, blocks, K, alle, w); leer();
     }
-    C.zugEnde(S, K, st, w); C.abwerfen(S, K);
-    for (const p of gegner()) C.antwort(alle[p], K, alle[p].stufe, w);
-    W.aufraeumen(W.welt({ ...w, K }, S));
+    if (mitStapel) { for (let n = 0; C.naechsteFaehigkeit(S, K, st, w); n++) { leer(); as(n < 200, 'Fähigkeiten ohne Ende'); } C.endsegment(S, K, w); leer(); } else C.zugEnde(S, K, st, w);
+    C.abwerfen(S, K);
+    for (const p of gegner()) C.antwort(alle[p], K, alle[p].stufe, w); leer();
+    W.aufraeumen(W.welt({ ...w, K }, S)); leer();
     // keine echte Karte geht verloren oder entsteht neu
     for (const p of ids) as.equal(ids.flatMap(q => ['lib', 'hand', 'bf', 'gy', 'ex', 'cz', 'st'].flatMap(z => alle[q][z])).filter(c => c.own === p && !c.marke).length, groesse[p], 'Kartenzahl');
   }
@@ -328,4 +331,6 @@ let ende = 0, n = 0;
 for (let i = 0; i < DECKS.length; i++) for (let j = 0; j < DECKS.length; j++) { n++; ende += partie([DECKS[i], DECKS[j]], [1 + (i + j) % 4, 1 + (j + 2) % 4]); }
 for (let i = 0; i < 6; i++) { n++; ende += partie([0, 1, 2, i + 3].map(x => DECKS[x % DECKS.length]), [1, 2, 3, 4]); }
 console.log(`${ende} von ${n} Partien zu Ende gespielt`); as(ende >= n * 0.9);
+{ let ende = 0, n = 0; zaehl = {}; for (let i = 0; i < DECKS.length; i++) for (let j = i; j < DECKS.length; j++) { n++; ende += partie([DECKS[i], DECKS[j]], [1 + (i + j) % 4, 1 + (j + 2) % 4], true); }
+  console.log(`${ende} von ${n} Partien über den Stapel, ${zaehl.zauber} Zauber, ${zaehl.faehig} Fähigkeiten`); as(ende >= n * 0.9 && zaehl.faehig > 50); }
 console.log('Kartentexte in Ordnung');

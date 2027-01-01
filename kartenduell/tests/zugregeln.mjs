@@ -48,7 +48,7 @@ const spielt = (S, k, l = mein, w) => Z.warumNichtSpielen(S, K, k, l, { u: 'a-0'
   for (const p of ['kampf', 'ende']) { Z.setzePhase(S, p); as(spielt(S, Karten), p); as.equal(spielt(S, Blitzbaer), ''); } Z.setzePhase(S, 'h2'); as.equal(spielt(S, Karten), '');
   as.equal(spielt(S, Blitzbaer, { dran: false, stapel: true }), '', 'Aufblitzen jederzeit'); as.equal(spielt(S, Wuchs, { dran: false, stapel: true }), '', 'Spontanzauber jederzeit');
   const w = W.welt({ K }, S); as.match(spielt(S, Wuchs, mein, w), /Ziel/); lege(S, 'Bear'); as.equal(spielt(S, Wuchs, mein, w), '');
-  as.match(spielt(S, Gegen, mein, w), /Stapel/); as.equal(spielt(S, Gegen, { dran: false, stapel: true, gegner: true }, w), ''); }
+  as.match(spielt(S, Gegen, mein, w), /Stapel/); as.equal(spielt(S, Gegen, { dran: false, stapel: true, zauber: [Baer] }, w), ''); }
 // Mana: Farben, Vorrat, Kommandeurssteuer
 { const S = neu('Forest', 'Plains', 'Plains'), p = k => Z.preis(S, K, {}, k);
   as(Z.kannZahlen(S, K, '{1}{G}')); as.match(Z.warumKeinMana(S, K, '{G}{G}'), /farbiges Mana.*2× Grün/); as.match(Z.warumKeinMana(S, K, '{3}{G}'), /4 Mana, du hast 3/); as.equal(Z.warumKeinMana(S, K, '{W/G}{G}{1}'), '');
@@ -91,4 +91,16 @@ const spielt = (S, k, l = mein, w) => Z.warumNichtSpielen(S, K, k, l, { u: 'a-0'
   as.deepEqual([Z.nachUnten(1, 2), Z.nachUnten(1, 3), Z.nachUnten(3, 4)], [1, 0, 2]); }
 // lohnt ein Stopp zum Reagieren?
 { const S = neu('Forest'); as(!Z.kannReagieren(S, K)); S.hand.push({ u: 'h', id: 'Bear' }); as(!Z.kannReagieren(S, K)); S.hand.push({ u: 'i', id: 'Giant Growth' }); as(Z.kannReagieren(S, K)); S.bf[0].tap = 1; as(!Z.kannReagieren(S, K)); }
+// Stapel des Computers: alles außer Ländern wartet, Auslöser und Fähigkeiten auch
+{ karte('Island', 'Basic Land — Island', '', { farben: ['U'] }); const NurKr = karte('Essence Scatter', 'Instant', '{1}{U}', { text: 'Counter target creature spell.' }), NurNicht = karte('Negate', 'Instant', '{1}{U}', { text: 'Counter target noncreature spell.' });
+  as.equal(Z.gegenziele(NurKr, [Baer, Wuchs]).length, 1); as.deepEqual(Z.gegenziele(NurNicht, [Baer, Wuchs]), [Wuchs]); as.equal(Z.gegenzauber(Baer), null);
+  const M = neu('Island', 'Island'); M.hand.push({ u: 'm1', id: 'Essence Scatter' }); const w = W.welt({ K }, M);
+  as(!Z.kannReagieren(M, K, {}, w), 'Gegenzauber ohne Zauber'); as(Z.kannReagieren(M, K, { zauber: [Baer] }, w)); as(!Z.kannReagieren(M, K, { zauber: [Karten] }, w), 'falsche Art'); M.bf[0].tap = 1; as(!Z.kannReagieren(M, K, { zauber: [Baer] }, w), 'kein Mana');
+  karte('Besucher', 'Creature — Cat', '{G}', { text: 'When Besucher enters, draw a card.', pt: '1/1' });
+  const B = T.neu('c1', [], 20); Object.assign(B, { stufe: 2, runde: 1 }); const leg = (z, id) => { const c = { u: `c1-${++nr}`, id, own: 'c1', tap: 0, m: {} }; B[z].push(c); return c; };
+  leg('bf', 'Forest'); const b = leg('hand', 'Besucher'); leg('lib', 'Forest'); const stapel = [], welt = { alle: { a: M, c1: B }, K, stapel, zufall: () => 1 };
+  as(C.zaubern(B, K, 2, () => 1, welt)); as.deepEqual([B.st.length, B.bf.length, stapel.length], [1, 1, 1], 'Kreatur liegt auf dem Stapel');
+  const kopie = JSON.parse(JSON.stringify(stapel)); as.deepEqual(kopie, stapel, 'speicherbar');
+  W.verrechne(W.welt(welt, B), stapel.pop()); as(B.bf.includes(T.karte(B, b.u)) && !B.st.length); as.deepEqual([stapel.length, stapel[0].art, B.hand.length], [1, 'faehig', 0], 'Auslöser wartet');
+  W.verrechne(W.welt(welt, B), JSON.parse(JSON.stringify(stapel.pop()))); as.equal(B.hand.length, 1, 'Auslöser verrechnet'); }
 console.log('Zugregeln in Ordnung');

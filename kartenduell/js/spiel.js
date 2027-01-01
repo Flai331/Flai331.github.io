@@ -34,7 +34,7 @@ const strikt = () => !!P?.comp && ich.strenge !== false;
 const andere = () => Object.keys(P.leute).filter(p => !P.id || P.reihe.includes(p));
 
 // ---- Gegen den Computer ----
-let wahl = { n: 1, decks: [], stufen: [] }, takt = 0, gezeigt = null, laedt = false;
+let wahl = { n: 1, decks: [], stufen: [] }, takt = 0, gezeigt = new Set(), laedt = false;
 const MAX_GEGNER = 7;
 const startLeben = d => d && formatVon(d) === 'commander' ? 40 : 20;
 function compFeld(ds) {
@@ -77,13 +77,21 @@ async function spielLos(decks) {
   try { await SF.sorgeFuer(ids); } catch { /* ohne Netz reicht, was gespeichert ist */ }
   if (P !== p) return;
   if (ids.some(i => !K.has(i))) melde(tx('Für manche Karten fehlen die Daten. Der Computer kann sie nicht ausspielen.'), 6000);
-  p.leben = startLeben(d); p.leute = {}; p.comp = { wahl: p.comp.wahl, stufen: p.comp.stufen, decks: {}, bots: {}, phase: '', angriff: null, ende: '' };
+  gezeigt.clear(); p.leben = startLeben(d); p.leute = {}; p.comp = { wahl: p.comp.wahl, stufen: p.comp.stufen, decks: {}, bots: {}, phase: '', ende: '' };
   decks.forEach((x, i) => { const pid = `c${i + 1}`, S = C.neu(pid, x.karten, p.leben, K); S.stufe = p.comp.stufen?.[i] || 2; p.comp.bots[pid] = S; p.comp.decks[pid] = x.name; p.leute[pid] = { name: `Computer ${i + 1}`, da: true, pub: null }; });
   beginn(Math.random().toString(36).slice(2, 10), T.mische([ich.pid, ...Object.keys(p.comp.bots)]), { nr: 0, i: 0 });
   pub(); if (p.reihe[0] !== ich.pid) p.comp.phase = 'anfang'; sichern(); male(); weiter();
 }
 const zustaende = () => ({ [ich.pid]: P.S, ...P.comp.bots });
-const welt = (warte = true) => ({ alle: zustaende(), K, sag: notiz, name: werIst, wen: p => p === ich.pid && !ich.name ? tx('dich') : werIst(p), warte, zufall: T.zufall });
+const welt = () => ({ alle: zustaende(), K, sag: notiz, name: werIst, wen: p => p === ich.pid && !ich.name ? tx('dich') : werIst(p), stapel: stapel(), zufall: T.zufall });
+/** Zauber und Fähigkeiten der Computer, oberster zuletzt; gespeichert mit der Partie. Einträge: siehe wirken.js, dazu ueber, halt, frei */
+const stapel = () => { const c = P.comp; if (!Array.isArray(c.stapel)) c.stapel = c.stapel ? [{ id: 'alt', art: 'zauber', ...c.stapel }] : []; return c.stapel; };
+/** neue Einträge einordnen: Auslöser in Zugreihenfolge (603.3b); ueber: so viele eigene Zauber liegen darunter */
+function ordne() {
+  const l = stapel(), neu = l.filter(e => e.ueber === undefined), wann = e => (P.reihe.indexOf(e.pid) - P.zug.i + P.reihe.length) % P.reihe.length;
+  if (neu.length) { rueck = []; for (let i = l.length; i > 0;) { let a = i; while (a && l[a - 1].neu) a--; if (i - a > 1) l.splice(a, i - a, ...l.slice(a, i).sort((x, y) => wann(x) - wann(y))); i = a - (a === i ? 1 : 0); } }
+  for (const e of l) { delete e.neu; e.ueber = Math.min(e.ueber ?? Infinity, P.S.st.length); }
+}
 const rechne = () => {
   if (!P?.comp || !P.S) return; const w = W.welt(welt(), P.S);
   if (strikt()) {   // zustandsbasierte Aktionen, die wirken.js nicht kennt
@@ -91,10 +99,10 @@ const rechne = () => {
     for (const c of Z.ohneTreue(P.S)) { W.entferne(w, P.S, c, 'gy'); notiz(tx('{karte} kommt auf den Friedhof.', { karte: wie(c) })); }
     for (const S of Object.values(P.comp.bots)) for (let l; (l = Z.legenden(S, K));) { W.entferne(w, S, l[0], 'gy'); notiz(tx('Legendenregel: {karte} kommt auf den Friedhof.', { karte: wie(l[0]) })); }
   }
-  W.aktualisiere(w);
+  W.aktualisiere(w); ordne();
 };
 /** was gerade los ist, für die Regelprüfung */
-const jetzt = () => ({ dran: dran() === ich.pid && !P.comp.angriff, stapel: !!(P.comp.stapel || P.S.st.length), gegner: !!P.comp.stapel });
+const jetzt = () => ({ dran: dran() === ich.pid, stapel: !!(stapel().length || P.S.st.length), zauber: stapel().filter(e => e.art === 'zauber').map(e => K.get(T.karte(P.comp.bots[e.pid], e.u)?.id)).filter(Boolean), ende: P.comp.halt?.art === 'ende' });
 /** Ablehnung mit Grund; „Trotzdem“ ist immer möglich, weil die App nicht jeden Karteneffekt kennt */
 function ablehne(grund, trotzdem) { zeigBlatt(`<h2>${tx('Das geht gerade nicht')}</h2><p>${esc(grund)}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Zurück')}</button><button data-b="trotzdem">${tx('Trotzdem')}</button></div>`, { trotzdem }); }
 const pub = () => { for (const [p, S] of Object.entries(P.comp.bots)) P.leute[p].pub = T.offen(S); };
@@ -109,105 +117,168 @@ function stand2() {
   if (ende === P.comp.ende) return;
   const sieg = !grund;
   B.merke(P.id, ende && ende !== remis ? B.eintraege(P.id, 'computer', [{ deck: P.deckId, sieg }], P.reihe.length) : []);   // leeres Ende: Ergebnis zurückgenommen
-  if (ende) { notiz(ende); P.comp.angriff = P.comp.kampf = null; setTimeout(() => { zeigBlatt(`<h2>${esc(ende)}</h2><div class="reihe"><button class="haupt" data-b="neu">${tx('Neue Partie')}</button><button data-b="zu">${tx('Tisch ansehen')}</button></div>`, { neu: () => { schliess(); compNeu(); } }); effekt(sieg ? 'sieg' : 'aus'); }); }
+  if (ende) { notiz(ende); P.comp.kampf = P.comp.halt = null; P.comp.stapel = []; setTimeout(() => { zeigBlatt(`<h2>${esc(ende)}</h2><div class="reihe"><button class="haupt" data-b="neu">${tx('Neue Partie')}</button><button data-b="zu">${tx('Tisch ansehen')}</button></div>`, { neu: () => { schliess(); compNeu(); } }); effekt(sieg ? 'sieg' : 'aus'); }); }
   P.comp.ende = ende;
 }
 const nach = () => { rechne(); pub(); stand2(); sichern(); male(); };
 const dran = () => P.reihe[P.zug.i];
 function naechster() {
-  W.aufraeumen(W.welt(welt(), P.S));
+  W.aufraeumen(W.welt(welt(), P.S)); P.comp.halt = null;
   let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.leute[P.reihe[i]]?.aus);
   P.comp.phase = P.reihe[i] === ich.pid ? '' : 'anfang'; neuerZug({ nr: P.zug.nr + 1, i }); nach(); weiter();
 }
 const weiter = () => { clearTimeout(takt); takt = setTimeout(compSchritt, window.COMP_PAUSE ?? (P?.reihe.length > 4 ? 450 : 800)); };
 /** ein Schritt des Computers; jeder Schritt ist gespeichert, so geht es nach dem Neuladen weiter */
 function compSchritt() {
-  const c = P?.comp; if (!c || !P.S || c.ende || $('#tisch').hidden || dran() === ich.pid) return;
+  const c = P?.comp; if (!c || !P.S || c.ende || $('#tisch').hidden) return;
+  if (c.angriff) { c.kampf = { von: c.angriff.von, ziel: ich.pid, ids: c.angriff.angreifer, blocks: c.angriff.blocks, s: c.angriff.blocks ? 'geblockt' : 'blocken' }; delete c.angriff; }   // Partie aus einer älteren Version
+  const mein = dran() === ich.pid;
+  if (mein && !stapel().length && !c.kampf && !c.zugende && !(strikt() && P.S.st.length)) return;
   if ($('#blatt').open) return weiter();
-  if (c.stapel) return;   // wartet auf „Verrechnen“
+  if (stapel().length || (strikt() && P.S.st.length)) return stapelSchritt();
+  if (c.kampf) return kampfSchritt();
+  if (mein) return zugWeiter(true);
   const pid = dran(), S = c.bots[pid], l = P.leute[pid], sag = t => notiz(`${l.name} ${t}`);
-  if (c.angriff) { if (gezeigt !== c.angriff) { gezeigt = c.angriff; blockBlatt(); } return; }   // nach dem Schließen geht es über „Blocken“ weiter
   if (l.aus) return naechster();
   rueck = [];
-  if (c.phase === 'anfang') { C.anfang(S, !(P.zug.nr === 0 && P.reihe.length === 2), welt()); c.phase = 'land'; }
+  if (c.phase === 'anfang') { C.anfang(S, false, welt()); c.phase = 'ziehen'; }
+  if (c.phase === 'ziehen') { if (!stapel().length) { if (!(P.zug.nr === 0 && P.reihe.length === 2) && !T.zieh(S)) S.leer = 1; c.phase = 'land'; } }   // erst die Auslöser des Versorgungssegments
   else if (c.phase === 'land') { const r = C.landLegen(S, K, S.stufe, T.zufall, welt()); if (r && !r.gemeldet) sag(r.text); c.laender = r ? (c.laender || 0) + 1 : 0; if (!r || c.laender >= Z.landGrenze(S, K)) { c.laender = 0; c.phase = 'zauber'; } }
-  else if (c.phase === 'zauber') {
-    const r = C.zaubern(S, K, S.stufe, T.zufall, welt());
-    if (!r) { const t = C.nebenbei(S, K, S.stufe, welt()); if (t) sag(t); else c.phase = 'angriff'; }
-    else if (r.stapel) { sag(r.text); c.stapel = { ...r.stapel, text: r.text }; nach(); return stapelBlatt(); }
-    else { if (!r.gemeldet) sag(r.text); if (r.zauber && !r.verrechnet) { zeigBlatt(`<h2>${tx('{name} wirkt {karte}', { name: esc(l.name), karte: esc(C.name(r.karte, K)) })}</h2><div class="gross">${kbild(r.karte.id)}</div>${kartentext(r.karte.id)}<p class="klein">${tx('Handle die Wirkung selbst ab. Karten und Leben des Computers änderst du durch Antippen am Tisch.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Erledigt')}</button></div>`); } }
-  } else if (c.phase === 'angriff') {
+  else if (c.phase === 'zauber') { if (!C.zaubern(S, K, S.stufe, T.zufall, welt())) { const t = C.nebenbei(S, K, S.stufe, welt()); if (t) sag(t); else c.phase = 'angriff'; } }
+  else if (c.phase === 'angriff') {
     const alle = zustaende(), gegner = Object.fromEntries(P.reihe.filter(p => p !== pid && !P.leute[p]?.aus).map(p => [p, alle[p]])), a = C.angriff(S, gegner, K, S.stufe);
-    c.phase = 'ende';
+    c.phase = 'faehig';
     if (a) {
-      C.angriffsAusloeser(W.welt(welt(false), S), pid, a.angreifer);
-      a.angreifer = a.angreifer.filter(u => S.bf.some(c => c.u === u));
+      for (const u of a.angreifer) { const x = T.karte(S, u); if (!C.werte(x, K).wachsam) x.tap = 1; }   // 508.1f
       sag(tx('greift {wen} an: {karten}.', { wen: a.ziel === ich.pid ? tx('dich') : werIst(a.ziel), karten: a.angreifer.map(u => C.name(T.karte(S, u), K)).join(', ') }));
-      if (a.ziel === ich.pid) { c.angriff = { von: pid, angreifer: a.angreifer }; for (const u of a.angreifer) { const x = T.karte(S, u); if (!C.werte(x, K).wachsam) x.tap = 1; } navigator.vibrate?.(60); }
-      else ergebnis(gefecht(pid, a.ziel, a.angreifer), a.ziel);
+      c.kampf = { von: pid, ziel: a.ziel, ids: a.angreifer, s: 'an' }; C.angriffsAusloeser(W.welt(welt(), S), pid, a.angreifer);
+      if (a.ziel === ich.pid) navigator.vibrate?.(60);
     }
-  } else { C.zugEnde(S, K, S.stufe, welt(false)); C.abwerfen(S, K); return naechster(); }
+  } else if (c.phase === 'faehig') { if (!C.naechsteFaehigkeit(S, K, S.stufe, welt())) { c.phase = 'schluss'; C.endsegment(S, K, welt()); } }
+  else {
+    if (halte('ende', tx('Endsegment'), tx('{name} beendet den Zug. Das ist ein guter Moment für schnelle Karten.', { name: esc(l.name) }))) return;
+    C.abwerfen(S, K); return naechster();
+  }
   nach(); weiter();
 }
-/** Kampf gegen einen Computer: erst dessen Spontanzauber, dann Blocks, dann Kampftricks */
-function gefecht(von, ziel, ids) { const g = blockt(von, ziel, ids); return rechnet(von, ziel, g.ids, g.blocks); }
-function blockt(von, ziel, ids) {
-  const alle = zustaende(), A = alle[von], D = alle[ziel], w = W.welt(welt(false), A);
-  C.antwort(D, K, D.stufe, w, ids);
-  const da = ids.filter(u => A.bf.some(c => c.u === u)), liste = () => da.map(u => { const x = T.karte(A, u); return { c: x, w: C.werte(x, K) }; });
-  W.berechne(w);
-  const blocks = C.blocke(D, liste(), K, D.stufe, C.bedrohung(D, A, K));
-  for (const u of Object.values(blocks).flat()) T.karte(D, u).blockt = 1;
-  const text = Object.entries(blocks).map(([a, b]) => tx('{blocker} blockt {angreifer}', { blocker: C.name(T.karte(D, b[0]), K), angreifer: C.name(T.karte(A, a), K) })).join(', ');
-  if (text) notiz(`${text}.`);
-  return { ids: da, blocks };
+// ---- Priorität: anhalten, aber nur, wenn der Mensch reagieren kann ----
+const kann = mehr => strikt() && Z.kannReagieren(P.S, K, { ...jetzt(), ...mehr }, W.welt(welt(), P.S));
+/** ein Blatt nur einmal von selbst öffnen; nach dem Neuladen kommt es wieder */
+const zeige = (key, f) => { if (!gezeigt.has(key)) { gezeigt.add(key); f(); } };
+/** Stopp im Zug des Computers; true: es wird gewartet. Bleibt bestehen, bis der Mensch „Weiter“ tippt */
+function halte(art, titel, text) {
+  const c = P.comp;
+  if (c.halt?.art !== art || c.halt.nr !== P.zug.nr) { if (!kann({ ende: art === 'ende' })) return false; c.halt = { art, nr: P.zug.nr }; nach(); }
+  if (c.halt.frei) return false;
+  zeige(`${art}${P.zug.nr}`, () => zeigBlatt(`<h2>${titel}</h2><p>${text}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Erst reagieren')}</button><button data-b="ok">${tx('Weiter')}</button></div>`, { ok: compWeiter }));
+  return true;
 }
-function rechnet(von, ziel, ids, blocks) {
-  const alle = zustaende(), A = alle[von], D = alle[ziel], w = W.welt(welt(false), A);
-  C.trick(w, ziel, von, ziel, ids, blocks); if (A.stufe) C.trick(w, von, von, ziel, ids, blocks);
-  return C.kampf(A, D, ids, blocks, K, alle, w);
+/** liegt ein eigener Zauber zuoberst? */
+const obenMein = () => strikt() && P.S.st.length > (stapel().at(-1)?.ueber || 0);
+/** der Mensch gibt die Priorität ab: eigene Zauber darüber abhandeln, dann geht es weiter */
+function compWeiter() {
+  schliess(); raeumeStapel(); const e = stapel().at(-1), h = P.comp.halt;
+  if (e) { if (e.frei && e.hand) return handFertig(e); if (e.frei) gezeigt.clear(); e.frei = 1; } else if (h) h.frei = 1;
+  rueck = []; nach(); compSchritt();
 }
-// ---- Zauber des Computers, auf die der Mensch noch reagieren kann ----
-function stapelBlatt() {
-  const s = P.comp?.stapel, S = s && P.comp.bots[s.pid], c = S?.st.find(c => c.u === s.u);
-  if (!c) { if (P.comp) P.comp.stapel = null; nach(); return weiter(); }
-  const fertig = () => { P.comp.stapel = null; rueck = []; schliess(); nach(); melde(P.log.at(-1)); weiter(); };
-  male();
-  zeigBlatt(`<h2>${esc(werIst(s.pid))} ${esc(s.text)}</h2><div class="gross">${kbild(c.id)}</div>${kartentext(c.id)}<p class="klein">${tx('Willst du reagieren, dann tu es jetzt am Tisch und tippe danach auf „Verrechnen“.')}</p><div class="reihe"><button class="haupt" data-b="ok">${tx('Durchlassen')}</button><button data-b="zu">${tx('Erst reagieren')}</button><button data-b="nein">${tx('Wurde neutralisiert')}</button></div>`, {
-    ok: () => { raeumeStapel(); W.verrechne(W.welt(welt(), S), s); fertig(); },
-    nein: () => { raeumeStapel(); T.bewege(S, s.u, c.chef ? 'cz' : 'gy'); notiz(tx('{karte} wurde neutralisiert.', { karte: C.name(c, K) })); fertig(); } });
+/** obersten Eintrag des Stapels behandeln: fragen, ob der Mensch reagiert, sonst verrechnen */
+function stapelSchritt() {
+  const l = stapel(), e = l.at(-1);
+  if (obenMein()) {
+    const c = P.S.st.at(-1), k = Z.seite(K.get(c.id), c.seite || 0);
+    if (!k || (Z.istSpruch(k) && !Z.gegenzauber(k)?.ganz)) return zeige(c.u, () => spruchBlatt(c, c.mit?.x));
+    spruchFertig(); rueck.pop(); return weiter();   // ein Schritt zurück nimmt den ganzen Zauber zurück
+  }
+  const S = P.comp.bots[e.pid], c = e.art === 'zauber' ? S.st.find(c => c.u === e.u) : e.q;
+  if (!c || P.leute[e.pid].aus) { l.pop(); nach(); return weiter(); }   // von Hand weggelegt
+  if (!e.frei) {
+    const k = K.get(c.id); if (!e.halt && !(strikt() ? kann() : e.art === 'zauber' && !e.hand && Z.istSpruch(k))) e.frei = 1;
+    else { if (!e.halt) { e.halt = 1; nach(); } return zeige(e.id, () => stapelBlatt(e, c)); }
+  }
+  if (e.hand) { nach(); return zeige(`${e.id}w`, () => zeigBlatt(`<h2>${tx('{name} wirkt {karte}', { name: esc(werIst(e.pid)), karte: esc(C.name(c, K)) })}</h2><div class="gross">${kbild(c.id)}</div>${kartentext(c.id)}<p class="klein">${tx('Handle die Wirkung selbst ab. Karten und Leben des Computers änderst du durch Antippen am Tisch.')}</p><div class="reihe"><button class="haupt" data-b="ok">${tx('Erledigt')}</button><button data-b="zu">${tx('Am Tisch abhandeln')}</button></div>`, { ok: () => { schliess(); handFertig(e); } })); }
+  if (e.gegen) return gegenWirkt(e, c);
+  loese(e); nach(); if (e.halt) melde(P.log.at(-1)); weiter();
 }
-/** der Computer darf auf Gegenzauber prüfen, wenn der Mensch etwas ausspielt */
+function loese(e) { const l = stapel(), i = l.indexOf(e); if (i >= 0) l.splice(i, 1); rueck = []; W.verrechne(W.welt(welt(), P.comp.bots[e.pid]), e); }
+function handFertig(e) { const S = P.comp.bots[e.pid], c = T.karte(S, e.u); stapel().splice(stapel().indexOf(e), 1); if (c) T.bewege(S, e.u, c.chef ? 'cz' : 'gy'); rueck = []; nach(); weiter(); }
+function stapelBlatt(e, c) {
+  const S = P.comp.bots[e.pid], ziel = e.art === 'faehig' ? W.zielText(W.welt(welt(), S), e.ziele || []) : '', mehr = stapel().length - 1;
+  const text = e.art === 'zauber' ? e.text : ziel ? tx('benutzt eine Fähigkeit von {karte} auf {ziel}.', { karte: C.name(c, K), ziel }) : tx('benutzt eine Fähigkeit von {karte}.', { karte: C.name(c, K) });
+  zeigBlatt(`<h2>${esc(werIst(e.pid))} ${esc(text)}</h2>${c.id ? `<div class="gross">${kbild(c.id)}</div>${kartentext(c.id)}` : ''}${mehr ? `<p class="klein">${tx('Darunter auf dem Stapel: {n}', { n: mehr })}</p>` : ''}<p class="klein">${tx('Willst du reagieren, dann tu es jetzt am Tisch und tippe danach auf „Verrechnen“.')}</p><div class="reihe fuss"><button class="haupt" data-b="ok">${tx('Durchlassen')}</button><button data-b="zu">${tx('Erst reagieren')}</button><button data-b="nein">${tx('Wurde neutralisiert')}</button></div>`, { ok: compWeiter, nein: () => { schliess(); raeumeStapel(); neutralisiere(e); nach(); weiter(); } });
+}
+/** Eintrag des Computers neutralisieren (701.6) */
+function neutralisiere(e) {
+  const l = stapel(), i = l.indexOf(e); if (i < 0) return; l.splice(i, 1); rueck = [];
+  const S = P.comp.bots[e.pid], c = e.art === 'zauber' ? T.karte(S, e.u) : e.q; if (!c) return;
+  if (e.art === 'zauber') T.bewege(S, e.u, c.chef ? 'cz' : 'gy');
+  notiz(tx('{karte} wurde neutralisiert.', { karte: C.name(c, K) })); melde(P.log.at(-1));
+}
+/** der Computer darf auf Gegenzauber prüfen, wenn der Mensch etwas ausspielt; der kommt dann selbst auf den Stapel */
 function gegenzauber(u, seite) {
   const c = T.karte(P.S, u), k = c && (seite || K.get(c.id)); if (!k) return;
   for (const [pid, S] of Object.entries(P.comp.bots)) {
-    if (P.leute[pid].aus) continue;
-    const r = C.konter(S, K, k, S.stufe, welt()); if (!r) continue;
-    const text = tx('{karte} neutralisiert {ziel}.', { karte: C.name(r.karte, K), ziel: wie(c) });
-    const weg = () => { T.bewege(P.S, u, c.chef ? 'cz' : 'gy'); notiz(`${werIst(pid)}: ${text}`); rueck = []; zeigMich(); schliess(); nach(); };
-    notiz(`${werIst(pid)} ${tx('wirkt {karte}.', { karte: C.name(r.karte, K) })}`);
-    if (!r.zahlt) weg();
-    zeigBlatt(`<h2>${esc(werIst(pid))}: ${esc(text)}</h2><div class="gross">${kbild(r.karte.id)}</div>${kartentext(r.karte.id)}${r.zahlt ? `<p class="klein">${tx('Es sei denn, du bezahlst {n} zusätzliche Mana.', { n: r.zahlt })}</p><div class="reihe"><button class="haupt" data-b="bez">${strikt() ? tx('Bezahlen') : tx('Ich habe bezahlt')}</button><button data-b="weg">${tx('Neutralisiert')}</button></div>` : `<div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`}`, { weg, bez: () => {
-      if (strikt()) { const g = Z.warumKeinMana(P.S, K, '', r.zahlt); if (g) return melde(g); Z.zahle(P.S, K, '', r.zahlt); rueck = []; }
-      schliess(); nach(); } });
-    nach(); return;
+    if (P.leute[pid].aus || !C.konter(S, K, k, S.stufe, welt(), T.zufall, u)) continue;
+    stapel().findLast(e => e.gegen).text = tx('wirkt {karte} auf {ziel}.', { karte: C.name(S.st.at(-1), K), ziel: wie(c) });
+    nach(); return weiter();
   }
 }
+/** Gegenzauber des Computers verrechnen; „es sei denn, du bezahlst“ fragt den Menschen */
+function gegenWirkt(e, c) {
+  const { id: u, zahlt } = e.gegen, z = T.karte(P.S, u), da = z && ['st', 'bf'].includes(T.wo(P.S, u)[0]), pid = e.pid;
+  const text = da ? tx('{karte} neutralisiert {ziel}.', { karte: C.name(c, K), ziel: wie(z) }) : tx('{karte}: kein gültiges Ziel.', { karte: C.name(c, K) });
+  const blatt = (html, tun) => zeigBlatt(`<h2>${esc(werIst(pid))}: ${esc(text)}</h2><div class="gross">${kbild(c.id)}</div>${kartentext(c.id)}${html}`, tun);
+  const weg = () => { loese(e); if (da) T.bewege(P.S, u, z.chef ? 'cz' : z.flash ? 'ex' : 'gy'); notiz(`${werIst(pid)}: ${text}`); schliess(); zeigMich(); nach(); weiter(); };
+  if (!da || !zahlt) { weg(); return blatt(`<div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`); }
+  nach(); zeige(`${e.id}w`, () => blatt(`<p class="klein">${tx('Es sei denn, du bezahlst {n} zusätzliche Mana.', { n: zahlt })}</p><div class="reihe"><button class="haupt" data-b="bez">${strikt() ? tx('Bezahlen') : tx('Ich habe bezahlt')}</button><button data-b="weg">${tx('Neutralisiert')}</button></div>`, { weg, bez: () => {
+    if (strikt()) { const g = Z.warumKeinMana(P.S, K, '', zahlt); if (g) return melde(g); Z.zahle(P.S, K, '', zahlt); }
+    loese(e); schliess(); zeigMich(); nach(); weiter(); } }));
+}
+// ---- Kampf: c.kampf = { von, ziel, ids, blocks, s: 'an'|'blocken'|'geblockt'|'antwort'|'schaden' } ----
+/** so weit, bis etwas auf dem Stapel liegt oder der Mensch gefragt ist */
+function kampfSchritt() {
+  const c = P.comp, k = c.kampf, A = zustaende()[k.von], D = zustaende()[k.ziel], w = () => W.welt(welt(), A), namen = l => l.map(u => T.karte(A, u)).filter(Boolean).map(x => esc(C.name(x, K))).join(', ');
+  const trick = pid => { if ((k.n ||= 0) >= 5) return false; const r = C.trick(w(), pid, k.von, k.ziel, k.ids, k.blocks); if (!r) return false; k.n = r.mehr ? k.n + 1 : 5; return true; };
+  while (c.kampf && !stapel().length) {
+    if (!k.s) k.s = 'geblockt';   // Partie aus einer älteren Version
+    if (k.s === 'an' || k.s === 'blocken') k.ids = k.ids.filter(u => A.bf.some(x => x.u === u));
+    if (!k.ids.length) { c.kampf = null; if (k.von === ich.pid && strikt()) Z.setzePhase(P.S, 'h2'); break; }
+    if (k.s === 'an') {
+      // wer selbst angegriffen wird, bekommt die Gelegenheit auf dem Blockblatt
+      if (k.von !== ich.pid && k.ziel !== ich.pid && halte('an', tx('Kampf'), `${tx('{name} greift {wen} an: {karten}.', { name: esc(werIst(k.von)), wen: esc(werIst(k.ziel)), karten: namen(k.ids) })}<br>${tx('Willst du vor dem Blocken etwas spielen?')}`)) return;
+      k.s = 'blocken'; if (D.stufe) { rueck = []; C.antwort(D, K, D.stufe, w(), k.ids); }
+    } else if (k.s === 'blocken') {
+      if (k.ziel === ich.pid) { nach(); return zeige(`bl${P.zug.nr}`, blockBlatt); }
+      const liste = k.ids.map(u => { const x = T.karte(A, u); return { c: x, w: C.werte(x, K) }; }).filter(x => x.w); W.berechne(w());
+      k.blocks = C.blocke(D, liste, K, D.stufe, C.bedrohung(D, A, K)); rueck = [];
+      for (const u of Object.values(k.blocks).flat()) T.karte(D, u).blockt = 1;
+      const t = blockText(); if (t.length) notiz(`${t.join(', ')}.`); k.s = 'geblockt';
+    } else if (k.s === 'geblockt') { if (A.stufe && trick(k.von)) break; k.n = 0; k.s = 'antwort'; }
+    else if (k.s === 'antwort') {
+      if (halte('geblockt', tx('Kampf'), `${blockText().map(esc).join('<br>') || (k.ziel === ich.pid ? tx('Du blockst nicht.') : tx('{name} blockt nicht.', { name: esc(werIst(k.ziel)) }))}<br>${tx('Die Blocks stehen fest. Willst du vor dem Schaden etwas spielen?')}`)) return;
+      if (D.stufe && trick(k.ziel)) break; k.s = 'schaden';
+    } else {
+      rueck = []; c.kampf = null; const text = ergebnis(C.kampf(A, D, k.ids, k.blocks, K, zustaende(), w()), k.ziel);
+      if (k.von === ich.pid) { if (strikt()) Z.setzePhase(P.S, 'h2'); nach(); if (!c.ende) zeigBlatt(`<h2>${tx('Kampf')}</h2><p>${[...blockText(k).map(t => `${t}.`), ...(P.log.slice(P.log.lastIndexOf(k.start) + 1))].filter((t, i, l) => l.indexOf(t) === i).map(esc).join('<br>')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`); } else if (k.ziel === ich.pid) melde(text);
+    }
+  }
+  nach(); weiter();
+}
+function blockText(k = P.comp.kampf) { const S = zustaende(), nm = (p, u) => { const c = T.karte(S[p], u); return c ? wie(c) : ''; }; return Object.entries(k.blocks || {}).map(([a, l]) => [nm(k.von, a), l.map(b => nm(k.ziel, b)).filter(Boolean).join(', ')]).filter(x => x[0] && x[1]).map(([angreifer, blocker]) => tx('{blocker} blockt {angreifer}', { blocker, angreifer })); }
 /** Zug beenden: vorher dürfen die Computer noch Spontanzauber wirken */
 function zugWeiter(trotzdem) {
-  const c = P.comp; if (c.stapel) return stapelBlatt(); if (c.kampf) return kampfBlatt();
+  const c = P.comp; delete c.zugende; if (stapel().length || c.kampf || (strikt() && P.S.st.length)) { gezeigt.clear(); return compSchritt(); }
   if (strikt()) {
     if (legendeBlatt()) return;
     const muss = Z.phase(P.S) === 'h1' && trotzdem !== true ? Z.mussAngreifen(P.S, K) : [];
     if (muss.length) return ablehne(tx('{karten} muss angreifen, wenn möglich.', { karten: muss.map(wie).join(', ') }), () => { schliess(); zugWeiter(true); });
-    raeumeStapel(); if (Z.phase(P.S) !== 'ende') Z.setzePhase(P.S, 'ende');
+    if (Z.phase(P.S) !== 'ende') Z.setzePhase(P.S, 'ende');
   }
   if (c.geprueft?.nr !== P.zug.nr) c.geprueft = { nr: P.zug.nr, pids: [] };
   for (const [pid, S] of Object.entries(c.bots)) {
     if (P.leute[pid].aus || c.geprueft.pids.includes(pid)) continue;
     c.geprueft.pids.push(pid);
-    const r = C.antwort(S, K, S.stufe, welt()); if (!r?.stapel) continue;
-    notiz(`${werIst(pid)} ${r.text}`); c.stapel = { ...r.stapel, text: r.text }; rueck = []; nach(); return stapelBlatt();
+    if (!C.antwort(S, K, S.stufe, welt())) continue;
+    c.zugende = 1; nach(); return weiter();   // danach endet der Zug von selbst
   }
   const viel = strikt() ? Z.zuVieleKarten(P.S, K) : 0; male();
   if (viel) return waehleKarten(tx('Zugende: Karten abwerfen'), tx('Am Ende deines Zuges darfst du höchstens sieben Karten auf der Hand haben. Wähle {n} zum Abwerfen.', { n: mzk(viel) }), viel, tx('Abwerfen'), us => {
@@ -232,49 +303,50 @@ function legendeBlatt() {
 // ---- eigene Zauber auf dem Stapel ----
 /** obersten eigenen Zauber als abgehandelt weglegen */
 function spruchFertig() {
-  const c = P.S.st.at(-1); if (!c) return; const k = Z.seite(K.get(c.id), c.seite || 0), feld = k && !Z.istSpruch(k);
-  tu(tx('hat {karte} abgehandelt.', { karte: wie(c) }), S => {
-    S.extraLand = (S.extraLand || 0) + Z.extraLand(k);
-    const r = T.bewege(S, c.u, feld ? 'bf' : c.chef ? 'cz' : c.flash || /Adventure/.test(k?.typ) ? 'ex' : 'gy'); if (feld) Z.kommt(r.karte, K);
+  const c = P.S.st.at(-1); if (!c) return; const k = Z.seite(K.get(c.id), c.seite || 0), feld = k && !Z.istSpruch(k), mit = c.mit || {}, g = Z.gegenzauber(k), gegen = mit.gegen && stapel().find(e => e.id === mit.gegen);
+  tu(feld ? '' : tx('hat {karte} abgehandelt.', { karte: wie(c) }), S => {
+    S.extraLand = (S.extraLand || 0) + Z.extraLand(k); delete c.mit;
+    const r = T.bewege(S, c.u, feld ? 'bf' : c.chef ? 'cz' : c.flash || /Adventure/.test(k?.typ) ? 'ex' : 'gy'); if (!feld) return;
+    Z.kommt(r.karte, K); W.eintritt(W.welt(welt(), S), ich.pid, r.karte); if (mit.offspring) Z.kommt(T.spielstein(S, { id: c.id, pt: '1/1' }), K);
   });
+  if (g && mit.gegen) {
+    const S = gegen && P.comp.bots[gegen.pid], z = S && T.karte(S, gegen.u);
+    if (!z) notiz(tx('{karte}: kein gültiges Ziel.', { karte: wie(c) }));
+    else if (Z.unkonterbar(K.get(z.id))) { notiz(tx('{karte} kann nicht neutralisiert werden.', { karte: C.name(z, K) })); melde(P.log.at(-1)); }
+    else if (g.zahlt && C.zahle(S, K, `{${g.zahlt}}`)) { notiz(tx('{name} bezahlt {n} Mana, {karte} bleibt auf dem Stapel.', { name: werIst(gegen.pid), n: g.zahlt, karte: C.name(z, K) })); melde(P.log.at(-1)); }
+    else neutralisiere(gegen);
+    nach();
+  }
+  if (feld && /Aura/.test(k.typ)) setTimeout(() => { if (P?.S && !$('#blatt').open && T.wo(P.S, c.u)[0] === 'bf') anlegen(c.u); });
 }
-const raeumeStapel = () => { while (strikt() && P.S.st.length) spruchFertig(); };
+/** eigene Zauber abhandeln, die über dem obersten Zauber des Computers liegen */
+const raeumeStapel = () => { while (obenMein()) spruchFertig(); };
 function spruchBlatt(c, x) {
   const k = Z.seite(K.get(c.id), c.seite || 0), pflicht = Z.pflichtkosten(k);
-  zeigBlatt(`<h2>${tx('Du wirkst {karte}', { karte: esc(c.seite ? k.name : wie(c)) })}${x === undefined ? '' : ` (X = ${x})`}</h2><div class="gross mittel">${kbild(c.id)}</div>${kartentext(c.id)}${pflicht ? `<p class="warn">${tx('Zusatzkosten bitte von Hand zahlen: {text}', { text: esc(pflicht) })}</p>` : ''}<p class="klein">${tx('Die Wirkung deiner Karten handelst du selbst ab: Karten am Tisch antippen oder „Mehr …“. Danach auf „Erledigt“ tippen.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Am Tisch abhandeln')}</button><button data-b="ok">${tx('Erledigt')}</button><button data-b="mehr">${tx('Mehr …')}</button></div>`, { ok: () => { schliess(); spruchFertig(); }, mehr: handBlatt });
+  zeigBlatt(`<h2>${tx('Du wirkst {karte}', { karte: esc(c.seite ? k.name : wie(c)) })}${x === undefined ? '' : ` (X = ${x})`}</h2><div class="gross mittel">${kbild(c.id)}</div>${kartentext(c.id)}${pflicht ? `<p class="warn">${tx('Zusatzkosten bitte von Hand zahlen: {text}', { text: esc(pflicht) })}</p>` : ''}<p class="klein">${tx('Die Wirkung deiner Karten handelst du selbst ab: Karten am Tisch antippen oder „Mehr …“. Danach auf „Erledigt“ tippen.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Am Tisch abhandeln')}</button><button data-b="ok">${tx('Erledigt')}</button><button data-b="mehr">${tx('Mehr …')}</button></div>`, { ok: fertigEigen, mehr: handBlatt });
 }
+const fertigEigen = () => { schliess(); spruchFertig(); weiter(); };
 function ergebnis(r, ziel) { const text = tx('{n} Schaden an {wer}.', { n: r.schaden, wer: ziel === ich.pid && !ich.name ? tx('dir') : werIst(ziel) }) + (r.tot.length ? ` ${tx('Gestorben: {karten}.', { karten: r.tot.join(', ') })}` : ''); notiz(text); return text; }
 const KAMPFWORTE = { flug: tx('fliegt'), reichweite: tx('Reichweite'), trampel: tx('Trampelschaden'), todes: tx('Todesberührung'), erst: tx('Erstschlag'), doppel: tx('Doppelschlag'), lebens: tx('Lebensverknüpfung'), bedrohlich: tx('bedrohlich'), unzerstoer: tx('unzerstörbar') };
 const faehig = w => Object.keys(KAMPFWORTE).filter(k => w[k]).map(k => ` · ${KAMPFWORTE[k]}`).join('');
 const kampfKarte = (x, w, i) => `<div class="zeile">${x.id ? kbild(x.id, 'small') : ''}<span class="txt">${i + 1}. ${esc(C.name(x, K))}<small>${w.st}/${w.wd}${faehig(w)}</small></span></div>`;
 function blockBlatt() {
-  if (P.comp.angriff.blocks) return blocksFest();
-  const { von, angreifer } = P.comp.angriff, schnell = strikt() && Z.kannReagieren(P.S, K), A = P.comp.bots[von], liste = angreifer.map(u => T.karte(A, u)).filter(Boolean).map(c => ({ c, w: C.werte(c, K) })).filter(x => x.w), meine = C.blocker(P.S, K);
-  zeigBlatt(`<h2>${tx('{name} greift dich an', { name: esc(werIst(von)) })}</h2>${liste.map((x, i) => kampfKarte(x.c, x.w, i)).join('')}<h3>${tx('Deine Blocker')}</h3>${meine.map(b => `<label><span>${esc(C.name(b.c, K))} (${b.w.st}/${b.w.wd}) ${tx('blockt')}</span><select data-block="${esc(b.c.u)}"><option value="">${tx('niemanden')}</option>${liste.map((a, i) => C.darfBlocken(a.w, b.w) ? `<option value="${esc(a.c.u)}">${i + 1}. ${esc(C.name(a.c, K))} (${a.w.st}/${a.w.wd})</option>` : '').join('')}</select></label>`).join('') || `<p class="klein">${tx('Du hast keine ungetappte Kreatur.')}</p>`}<div class="reihe"><button class="haupt" data-b="ok">${tx('Schaden verrechnen')}</button>${schnell ? `<button data-b="fest">${tx('Blocken, dann reagieren')}</button><button data-b="zu">${tx('Erst reagieren')}</button>` : ''}</div>`, {
-    ok: () => { if (setze()) blockSchaden(); }, fest: () => { if (setze()) { nach(); blocksFest(); } } });
+  if (P.comp.kampf?.s !== 'blocken' || stapel().length) return compSchritt();
+  const { von, ids: angreifer } = P.comp.kampf, schnell = kann(), A = P.comp.bots[von], liste = angreifer.map(u => T.karte(A, u)).filter(Boolean).map(c => ({ c, w: C.werte(c, K) })).filter(x => x.w), meine = C.blocker(P.S, K);
+  zeigBlatt(`<h2>${tx('{name} greift dich an', { name: esc(werIst(von)) })}</h2>${liste.map((x, i) => kampfKarte(x.c, x.w, i)).join('')}<h3>${tx('Deine Blocker')}</h3>${meine.map(b => `<label><span>${esc(C.name(b.c, K))} (${b.w.st}/${b.w.wd}) ${tx('blockt')}</span><select data-block="${esc(b.c.u)}"><option value="">${tx('niemanden')}</option>${liste.map((a, i) => C.darfBlocken(a.w, b.w) ? `<option value="${esc(a.c.u)}">${i + 1}. ${esc(C.name(a.c, K))} (${a.w.st}/${a.w.wd})</option>` : '').join('')}</select></label>`).join('') || `<p class="klein">${tx('Du hast keine ungetappte Kreatur.')}</p>`}<div class="reihe"><button class="haupt" data-b="ok">${schnell ? tx('Blocks festlegen') : tx('Schaden verrechnen')}</button>${schnell ? `<button data-b="zu">${tx('Erst reagieren')}</button>` : ''}</div>`, { ok: () => { if (setze()) { schliess(); nach(); compSchritt(); } } });
   function setze() {
       const blocks = {}; for (const s of $('#blatt').querySelectorAll('[data-block]')) if (s.value) (blocks[s.value] ||= []).push(s.dataset.block);
       const nein = Z.warumBlocksNicht(liste, P.S, K, blocks); if (nein) { melde(nein); return false; }
       for (const u of Object.values(blocks).flat()) T.karte(P.S, u).blockt = 1;
-      P.comp.angriff.blocks = blocks; rueck = []; return true;
+      raeumeStapel(); Object.assign(P.comp.kampf, { blocks, s: 'geblockt' }); rueck = []; return true;
   }
 }
-/** die Blocks stehen: letzte Gelegenheit für Spontanzauber vor dem Schaden */
-function blocksFest() {
-  const { von, blocks } = P.comp.angriff, nm = (S, u) => { const c = T.karte(S, u); return c ? esc(wie(c)) : '–'; }, text = Object.entries(blocks).flatMap(([a, l]) => l.map(b => tx('{blocker} blockt {angreifer}', { blocker: nm(P.S, b), angreifer: nm(P.comp.bots[von], a) }))).join('<br>');
-  zeigBlatt(`<h2>${tx('Kampf')}</h2><p>${text || tx('Du blockst nicht.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Erst reagieren')}</button><button data-b="ok">${tx('Schaden verrechnen')}</button></div>`, { ok: blockSchaden });
-}
-function blockSchaden() {
-  raeumeStapel(); const { von, angreifer, blocks } = P.comp.angriff;
-  // die Angreifer sind schon getappt
-  ergebnis(rechnet(von, ich.pid, angreifer, blocks), ich.pid); P.comp.angriff = null; rueck = []; schliess(); nach(); melde(P.log.at(-1)); weiter();
-}
 function angriffBlatt(trotzdem) {
-  rechne(); if (P.comp.kampf) return kampfBlatt();
+  rechne(); if (P.comp.kampf) return compSchritt();
   const streng = strikt() && trotzdem !== true, alle = W.kreaturenVon(W.welt(welt(), P.S), [ich.pid]), nicht = streng ? alle.map(x => [x, Z.warumNichtAngreifen(x.c, K)]).filter(x => x[1]) : [], frei = () => angriffBlatt(true);
   if (streng) {
     if (Z.phase(P.S) !== 'h1') return ablehne(tx('Angreifen geht einmal pro Zug, zwischen den beiden Hauptphasen.'), frei);
-    if (P.S.st.length || P.comp.stapel) return ablehne(tx('Auf dem Stapel liegt noch ein Zauber. Erst abhandeln, dann geht es weiter.'), frei);
+    if (P.S.st.length || stapel().length) return ablehne(tx('Auf dem Stapel liegt noch ein Zauber. Erst abhandeln, dann geht es weiter.'), frei);
     if (!alle.length) return melde(tx('Du hast keine Kreatur, die angreifen kann.'));
     if (nicht.length === alle.length) return ablehne(nicht.map(([x, g]) => `${wie(x.c)} ${g}`).join(' '), frei);
   }
@@ -289,19 +361,8 @@ function angriffBlatt(trotzdem) {
       if (strikt()) { Z.setzePhase(P.S, 'kampf'); for (const x of meine) if (ids.includes(x.c.u) && !x.w.wachsam) x.c.tap = 1; }   // 508.1f
       liste.forEach(c => { c.greift = 1; });
       notiz(ich.name ? tx('{name} greift {wen} an: {karten}.', { ...wer, name: ich.name }) : tx('Du greifst {wen} an: {karten}.', wer));
-      const ab = P.log.length; P.comp.kampf = { ziel, ...blockt(ich.pid, ziel, ids) }; rueck = []; nach();
-      const neu = P.log.slice(ab); if (strikt() && P.comp.kampf && Z.kannReagieren(P.S, K)) kampfBlatt(neu); else kampfSchaden(neu);
+      P.comp.kampf = { von: ich.pid, ziel, ids, s: 'an', start: P.log.at(-1) }; rueck = []; schliess(); nach(); compSchritt();
     } });
-}
-/** der Computer hat geblockt: Gelegenheit für Spontanzauber vor dem Schaden */
-function kampfBlatt(neu = []) {
-  const { ziel, blocks } = P.comp.kampf, nm = (S, u) => { const c = T.karte(S, u); return c ? wie(c) : '–'; }, text = neu.length ? neu : Object.entries(blocks).map(([a, l]) => tx('{blocker} blockt {angreifer}', { blocker: l.map(b => nm(P.comp.bots[ziel], b)).join(', '), angreifer: nm(P.S, a) }));
-  zeigBlatt(`<h2>${tx('Kampf')}</h2><p>${text.map(esc).join('<br>') || tx('{name} blockt nicht.', { name: esc(werIst(ziel)) })}</p><div class="reihe"><button class="haupt" data-b="ok">${tx('Schaden verrechnen')}</button><button data-b="zu">${tx('Erst reagieren')}</button></div>`, { ok: () => kampfSchaden([]) });
-}
-function kampfSchaden(neu) {
-  const k = P.comp.kampf; if (!k) return; raeumeStapel(); const ab = P.log.length;
-  ergebnis(rechnet(ich.pid, k.ziel, k.ids, k.blocks), k.ziel); P.comp.kampf = null; if (strikt()) Z.setzePhase(P.S, 'h2'); rueck = []; schliess(); nach();
-  zeigBlatt(`<h2>${tx('Kampf')}</h2><p>${[...neu, ...P.log.slice(ab)].map(esc).join('<br>')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`);
 }
 /** Karte eines Computergegners von Hand ändern, z. B. nach deinem Entfernungszauber */
 const unterMehr = (html, offen) => !strikt() ? html : `${offen ? '' : `<div class="reihe"><button data-b="mehr">${tx('Mehr …')}</button></div>`}<div id="wMehr" ${offen ? '' : 'hidden'}>${html}</div>`;
@@ -405,7 +466,7 @@ function zeigtBlatt(name, ids) {
 }
 function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; if (P.comp && P.S) P.S.vorrat = []; const p = P.reihe[z.i]; notiz(p === ich.pid && !ich.name ? tx('Du bist am Zug.') : tx('{name} ist am Zug.', { name: werIst(p) })); if (p === ich.pid && P.S) { if (P.comp) { P.S.bf.forEach(c => { if (!c.eff?.schlaeft) c.tap = 0; }); Z.neuerZug(P.S); } else T.enttappe(P.S); if (!T.zieh(P.S) && P.comp) P.S.leer = 1; rueck = []; zeigMich(); melde(tx('Du bist dran: enttappt und eine Karte gezogen.')); navigator.vibrate?.(60); } sichern(); }
 /** eigene Aktion: merken, ausführen, allen zeigen */
-function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); rechne(); if (P.comp) pub(); zeigMich(); stand2(); sichern(); male(); if (strikt()) setTimeout(() => P?.S && legendeBlatt()); return r; }
+function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); rechne(); if (P.comp) { pub(); weiter(); } zeigMich(); stand2(); sichern(); male(); if (strikt()) setTimeout(() => P?.S && legendeBlatt()); return r; }
 const wie = c => c.zu ? tx('eine verdeckte Karte') : c.name || K.get(c.id)?.name || tx('eine Karte'), OFFEN = ['bf', 'st', 'gy', 'ex', 'cz'];
 const WOHIN = { bf: tx('aufs Spielfeld'), st: tx('auf den Stapel'), hand: tx('auf die Hand'), gy: tx('auf den Friedhof'), ex: tx('ins Exil'), cz: tx('in die Kommandozone'), lib: tx('auf die Bibliothek') };
 /** o: { vorher(S), danach(S, karte), text, k: gespielte Kartenseite } */
@@ -415,7 +476,7 @@ function schieb(u, zone, unten, o = {}) {
   const nm = OFFEN.includes(von) || OFFEN.includes(zone) ? wie(c) : tx('eine Karte'), ziel = zone === 'lib' && unten ? tx('unter die Bibliothek') : WOHIN[zone];
   if (zone === 'bf' || zone === 'st') delete c.zu;
   const r = tu(o.text || tx('legt {karte} {ziel}.', { karte: nm, ziel }), S => { o.vorher?.(S); if (von === 'cz' && (zone === 'bf' || zone === 'st') && c.chef) S.steuer++; const r = T.bewege(S, u, zone, unten); if (o.danach) o.danach(S, r.karte); else if (strikt() && zone === 'bf' && von !== 'bf') Z.kommt(r.karte, K); return r; });
-  if (P.comp && (von === 'hand' || von === 'cz') && (zone === 'st' || zone === 'bf')) gegenzauber(u, o.k);
+  if (P.comp && (von === 'hand' || von === 'cz' || (o.k && von !== 'bf')) && (zone === 'st' || zone === 'bf')) gegenzauber(u, o.k);
   if (r?.fremd && P.comp) { P.comp.bots[r.fremd]?.[zone].push(r.karte); rueck = []; nach(); }
   else if (r?.fremd) { sende({ t: 'zurueck', karte: { ...r.karte, tap: 0, m: {} }, zone, unten: !!unten }, r.fremd); rueck = []; }
 }
@@ -438,10 +499,10 @@ function wirkung() {
 function male() {
   if (druecken) { spaeter = true; return; } const el = $('#tisch'); if (!P?.S || el.hidden) return; wirkung(); const S = P.S, dran = P.reihe[P.zug.i], rest = P.reihe.filter(p => p !== ich.pid);
   if (!rest.includes(gegner)) gegner = rest[0] || null; const g = gegner && P.leute[gegner], roll = new Map([...el.querySelectorAll('[data-r]')].map(x => [x.dataset.r, x.scrollLeft]));
-  const streng = strikt(), stapel = [...S.st, ...rest.flatMap(p => P.leute[p]?.pub?.st || [])], mein = dran === ich.pid, fortDran = !mein && !P.leute[dran]?.da;
+  const streng = strikt(), auf = [...S.st, ...rest.flatMap(p => P.leute[p]?.pub?.st || [])], mein = dran === ich.pid, fortDran = !mein && !P.leute[dran]?.da;
   el.innerHTML = `<div class="kopf ${rest.length > 3 ? 'viele' : ''}" data-r="kopf"><button data-a="spMenue" aria-label="${tx('Menü')}">☰</button>${rest.map(p => { const l = P.leute[p] || {}, q = l.pub; return `<button class="sp ${p === gegner ? 'an' : ''} ${p === dran ? 'dran' : ''} ${l.da && !l.aus ? '' : 'aus'}" data-a="${p === gegner ? 'gegInfo' : 'gegWahl'}" data-p="${p}"><span><span class="leb">${q?.leben ?? '–'}</span> <span class="nm">${esc(l.name || '?')}</span></span><small>${q ? `${tx('Hand')} ${q.hand} · ${tx('Bib')} ${q.lib} · ${tx('Fried')} ${q.gy.length}${q.gift ? ` · ${tx('Gift')} ${q.gift}` : ''}` : tx('noch nicht da')}${l.da ? '' : ` · ${tx('getrennt')}`}${l.aus ? ` · ${tx('ausgeschieden')}` : ''}</small></button>`; }).join('') || `<span class="klein">${tx('Probepartie')}</span>`}</div>
   <div class="brett geg">${g?.pub?.bf.length ? brett(g.pub.bf, true) : `<p class="hin">${g ? tx('{name} hat noch nichts auf dem Spielfeld.', { name: esc(g.name) }) : tx('Hier liegt sonst das Feld deines Gegners.')}</p>`}</div>
-  <div class="mitte">${streng && !P.comp.ende ? phasenZeile(mein) : ''}${stapel.length ? `<div class="stapel">${stapel.map(zeichne).join('')}</div>` : ''}<button class="was" data-a="verlauf">${esc(P.log.at(-1) || '')}</button>${stand !== 'offen' && !P.allein ? `<small class="schlecht">${tx('getrennt')}</small>` : ''}${P.comp?.ende ? `<button class="haupt" data-a="compNeu">${tx('Neue Partie')}</button>` : streng && S.st.length ? `<button class="haupt" data-a="spruchFertig">${tx('Erledigt')}</button>` : P.comp?.stapel ? `<button class="haupt" data-a="compStapel">${tx('Verrechnen')}</button>` : P.comp?.kampf ? `<button class="haupt" data-a="kampfWeiter">${tx('Schaden verrechnen')}</button>` : P.comp?.angriff ? `<button class="haupt" data-a="compBlock">${P.comp.angriff.blocks ? tx('Schaden verrechnen') : tx('Blocken')}</button>` : `${P.comp && mein && (!streng || Z.phase(S) === 'h1') ? `<button data-a="angreifen">${tx('Angreifen')}</button>` : ''}<button class="${mein ? 'haupt' : ''}" data-a="zugEnde" ${mein || fortDran ? '' : 'disabled'}>${mein ? tx('Zug beenden') : fortDran ? tx('Überspringen') : tx('{name} ist dran', { name: esc(werIst(dran)) })}</button>`}</div>
+  <div class="mitte">${streng && !P.comp.ende ? phasenZeile(mein) : ''}${auf.length ? `<div class="stapel">${auf.map(zeichne).join('')}</div>` : ''}<button class="was" data-a="verlauf">${esc(P.log.at(-1) || '')}</button>${stand !== 'offen' && !P.allein ? `<small class="schlecht">${tx('getrennt')}</small>` : ''}${P.comp?.ende ? `<button class="haupt" data-a="compNeu">${tx('Neue Partie')}</button>` : P.comp && obenMein() ? `<button class="haupt" data-a="spruchFertig">${tx('Erledigt')}</button>` : P.comp && stapel().length ? `<button class="haupt" data-a="compWeiter">${stapel().at(-1).frei && stapel().at(-1).hand ? tx('Erledigt') : tx('Verrechnen')}</button>` : P.comp?.kampf?.s === 'blocken' && P.comp.kampf.ziel === ich.pid ? `<button class="haupt" data-a="compBlock">${tx('Blocken')}</button>` : P.comp?.halt && !P.comp.halt.frei ? `<button class="haupt" data-a="compWeiter">${P.comp.halt.art === 'geblockt' ? tx('Schaden verrechnen') : tx('Weiter')}</button>` : P.comp?.kampf ? '' : `${P.comp && mein && (!streng || Z.phase(S) === 'h1') ? `<button data-a="angreifen">${tx('Angreifen')}</button>` : ''}<button class="${mein ? 'haupt' : ''}" data-a="zugEnde" ${mein || fortDran ? '' : 'disabled'}>${mein ? tx('Zug beenden') : fortDran ? tx('Überspringen') : tx('{name} ist dran', { name: esc(werIst(dran)) })}</button>`}</div>
   <div class="brett">${S.bf.length ? brett(S.bf) : `<p class="hin">${tx('Dein Spielfeld. Tippe unten auf eine Karte, um sie auszuspielen.')}</p>`}</div>
   <div class="status" data-r="status"><button class="leb" data-a="leben"><span>${S.leben}</span><small>${tx('Leben')}</small></button>${streng ? `<button data-a="handwerk"><span>${S.lib.length}</span><small>${tx('Biblio.')}</small></button>` : `<button data-a="ziehen"><span>${S.lib.length}</span><small>${tx('Ziehen')}</small></button><button data-a="bib" aria-label="${tx('Bibliothek')}"><span>⋯</span><small>${tx('Biblio.')}</small></button>`}<button data-a="zoneAuf" data-z="gy"><span>${S.gy.length}</span><small>${tx('Friedhof')}</small></button><button data-a="zoneAuf" data-z="ex"><span>${S.ex.length}</span><small>${tx('Exil')}</small></button>${S.cz.length || S.steuer ? `<button data-a="zoneAuf" data-z="cz"><span>${S.cz.length}</span><small>${tx('Komm.')}</small></button>` : ''}${streng ? `<button data-a="handwerk"><span>⋯</span><small>${tx('Mehr …')}</small></button>` : `<button data-a="steine"><span>＋</span><small>${tx('Token')}</small></button>`}</div>
   <div class="hand" data-r="hand">${S.hand.map(zeichne).join('') || `<p class="klein" style="margin:auto">${tx('Keine Karten auf der Hand')}</p>`}</div>`;
@@ -449,7 +510,7 @@ function male() {
 }
 /** wer dran ist, welche Phase läuft, Mana im Vorrat und gespielte Länder */
 function phasenZeile(mein) {
-  const S = P.S, p = mein ? Z.phase(S) : { angriff: 'kampf', ende: 'ende' }[P.comp.phase] || 'h1', jetzig = !mein && P.comp.angriff ? 'kampf' : p, v = S.vorrat || [], arten = [...new Set(v.map(e => e.f))];
+  const S = P.S, p = mein ? Z.phase(S) : { faehig: 'h2', schluss: 'ende', ende: 'ende' }[P.comp.phase] || 'h1', jetzig = P.comp.kampf ? 'kampf' : p, v = S.vorrat || [], arten = [...new Set(v.map(e => e.f))];
   return `<div class="phasen">${mein ? '' : `<b>${esc(werIst(dran()))}</b>`}${Object.entries(Z.PHASEN).map(([k, t]) => `<span class="${k === jetzig ? 'jetzt' : ''}" ${k === jetzig ? 'aria-current="step"' : ''}>${t}</span>`).join('')}${v.length ? `<em aria-label="${tx('Mana im Vorrat')}">${arten.map(f => `${v.filter(e => e.f === f).length}×<b class="ma ma-${f.length === 1 ? f : 'x'}">${f.length === 5 ? '★' : f || '◇'}</b>`).join(' ')}</em>` : mein ? `<em>${tx('Land {n}/{m}', { n: S.laender || 0, m: Z.landGrenze(S, K) })}</em>` : ''}</div>`;
 }
 /** streng: nur Manaquellen lassen sich antippen, alles andere öffnet die Karte */
@@ -504,7 +565,7 @@ function karteAuf(u, zurueck, mehrOffen) {
   zeigBlatt(kopfKarte({ ...c, zu: 0 }) + haupt + unterMehr((feld ? zaehler(tx('+1/+1-Marken'), 'plus', c.m.plus) + zaehler(tx('−1/−1-Marken'), 'minus', c.m.minus) + (/Planeswalker/.test(k?.typ) ? zaehler(tx('Loyalität'), 'treue', c.m.treue) : '') + zaehler(tx('Andere Marken'), 'marke', c.m.marke) : '') + `<div class="reihe">${wahl.join('')}</div>`, mehrOffen), {
     mehr: streng ? mehrAuf : e => { e.outerHTML = bibKn; },
     spiel: e => spielen(u, e.dataset.z, zurueck, { seite: +e.dataset.seite || 0, ...(e.dataset.statt ? { statt: Z.rueckblende(k) } : {}) }),
-    akt: e => nutze(u, akt[+e.dataset.i]), ausr: () => anlegen(u, Z.ausruesten(k)), cyc: () => umwandeln(u), erl: () => { schliess(); if (P.S.st.at(-1)?.u === u) spruchFertig(); else schieb(u, 'gy'); zurueck?.(); },
+    akt: e => nutze(u, akt[+e.dataset.i]), ausr: () => anlegen(u, Z.ausruesten(k)), cyc: () => umwandeln(u), erl: () => { schliess(); if (P.S.st.at(-1)?.u === u) fertigEigen(); else schieb(u, 'gy'); zurueck?.(); },
     tap: () => { schliess(); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), S => { S.vorrat = (S.vorrat || []).filter(e => e.u !== u); c.tap = c.tap ? 0 : 1; }); },
     bf: nach('bf'), st: nach('st'), gy: nach('gy'), ex: nach('ex'), hand: nach('hand'), cz: nach('cz'), oben: nach('lib'), unten: nach('lib', true),
     zu: () => { schliess(); tu(tx('spielt eine Karte verdeckt aus.'), S => { T.bewege(S, u, 'bf').karte.zu = 1; }); }, auf: () => { schliess(); delete c.zu; tu(tx('deckt {karte} auf.', { karte: wie(c) }), () => {}); },
@@ -523,19 +584,17 @@ function karteAuf(u, zurueck, mehrOffen) {
 function spielen(u, ziel, zurueck, o = {}) {
   const c = T.karte(P.S, u), k = Z.seite(K.get(c.id), o.seite || 0), streng = strikt(), land = k && Z.istLand(k), kosten = o.statt || k?.kosten || '', nm = o.seite ? k.name : wie(c);
   const fertig = (w, zahlt) => {
-    schliess(); const p = Z.preis(P.S, K, c, k, w);
+    schliess(); gezeigt.delete(u); const p = Z.preis(P.S, K, c, k, w); if (streng && k && !land) ziel = 'st';   // alles außer Ländern geht auf den Stapel (601, 305)
     schieb(u, ziel, false, { k, vorher: S => { if (zahlt) Z.zahle(S, K, p.kosten, p.steuer); }, ...(!streng ? {} : { text: land || !Z.istSpruch(k) ? tx('spielt {karte}.', { karte: nm }) : tx('wirkt {karte}.', { karte: nm }), danach: (S, karte) => {
       const welt_ = W.welt(welt(), S);
       if (o.seite) { if (land) karte.rueck = 1; else if (ziel === 'st') karte.seite = o.seite; }
       if (land) S.laender = (S.laender || 0) + 1; else if (k) W.zauberGewirkt(welt_, ich.pid, k);
       if (o.statt) karte.flash = 1;
-      if (ziel === 'bf') {
-        Z.kommt(karte, K); W.eintritt(welt_, ich.pid, karte);
-        if (w.arten?.includes('offspring')) Z.kommt(T.spielstein(S, { id: karte.id, pt: '1/1' }), K);
-      }
+      if (ziel === 'st') karte.mit = { x: w.x, offspring: w.arten?.includes('offspring'), gegen: o.gegen };
+      else { Z.kommt(karte, K); W.eintritt(welt_, ich.pid, karte); }
     } }) });
-    if (!streng) return zurueck?.(); if ($('#blatt').open) return; const [z] = T.wo(P.S, u), da = T.karte(P.S, u);
-    if (z === 'st') spruchBlatt(da, w.x); else if (z === 'bf' && /Aura/.test(k?.typ)) anlegen(u); else if (z === 'bf' && w.x !== undefined) melde(`${nm}: X = ${w.x}`);
+    if (!streng) return zurueck?.(); if (w.x !== undefined && !Z.istSpruch(k)) melde(`${nm}: X = ${w.x}`);
+    compSchritt();
   };
   const zahlen = w => {
     const p = Z.preis(P.S, K, c, k, w), nein = streng && k && !land && !p.kosten ? tx('Diese Karte hat keine Manakosten und lässt sich nicht normal wirken.') : Z.warumKeinMana(P.S, K, p.kosten, p.steuer);
@@ -545,6 +604,9 @@ function spielen(u, ziel, zurueck, o = {}) {
     zeigBlatt(`<h2>${tx('Nicht genug Mana')}</h2><p>${mana(p.kosten)}${plus ? ` ${plus > 0 ? '+' : '−'} ${Math.abs(plus)}` : ''}${w.x === undefined ? '' : ` (X = ${w.x})`}</p><p>${esc(nein)}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Zurück')}</button><button data-b="trotzdem">${tx('Trotzdem ausspielen')}</button></div>`, { trotzdem: () => fertig(w, false) });
   };
   const fragen = () => {
+    const g = streng && Z.gegenzauber(k), moeglich = g ? stapel().filter(e => e.art === 'zauber').filter(e => { const z = K.get(T.karte(P.comp.bots[e.pid], e.u)?.id); return z && Z.gegenziele(k, [z]).length; }) : [];
+    if (moeglich.length > 1 && !o.gegen) return zeigBlatt(`<h2>${tx('Welchen Zauber neutralisieren?')}</h2><div class="reihe">${moeglich.map((e, i) => `<button data-b="k" data-i="${i}">${esc(C.name(T.karte(P.comp.bots[e.pid], e.u), K))}</button>`).join('')}</div>`, { k: e => { o.gegen = moeglich[+e.dataset.i].id; fragen(); } });
+    if (moeglich.length) o.gegen ||= moeglich[0].id;
     const basis = o.statt ? { statt: o.statt } : {}, x = kosten.includes('{X}'), extra = Z.zusatz(k).filter(e => { const p = Z.preis(P.S, K, c, k, { ...basis, dazu: [e.kosten] }); return Z.kannZahlen(P.S, K, p.kosten, p.steuer); });
     if (!x && !extra.length) return zahlen(basis);
     zeigBlatt(`<h2>${esc(nm)}</h2><p>${mana(kosten)}</p>${x ? `<label><span>${tx('Wie groß soll X sein?')}</span><input id="wX" type="number" inputmode="numeric" min="0" max="99" value="${Z.maxX(P.S, K, c, k, basis)}"></label>` : ''}${extra.map((e, i) => `<label class="hk"><input type="checkbox" data-zu="${i}"><span>${tx('{name} zusätzlich bezahlen', { name: e.name })} ${mana(e.kosten)}</span></label>`).join('')}<div class="reihe"><button class="haupt" data-b="ok">${tx('Ausspielen')}</button><button data-b="zu">${tx('Abbrechen')}</button></div>`, {
@@ -637,9 +699,9 @@ export const TUN = {
   beitreten: () => { const c = codeSauber($('#spCode').value); if (c.length !== 6) return melde(tx('Der Code hat sechs Zeichen.')); if (!nameDa()) return; neueP(c, false); verbinde(); sichern(); app.zeig(null, true); },
   allein: () => { if (!spielbar(deck())) return; neueP('', true); P.allein = true; if ($('#spName')) ich.name = $('#spName').value.trim(); los(); },
   teilen: async () => { const url = `${location.origin}${location.pathname}#${P.code}`, text = tx('Spiel mit mir Magic im Kartenduell. Code: {code}', { code: P.code }); if (window.KartenduellApp) return window.KartenduellApp.teilen(`${text}\n${url}`); if (navigator.share) try { return await navigator.share({ title: 'Kartenduell', text, url }); } catch (e) { if (e.name === 'AbortError') return; } melde(await kopier(url) ? tx('Link kopiert.') : url, 6000); },
-  los, verlassen, tischAuf: zeigTisch, spMenue: menue, leben, bib: bibliothek, steine, handwerk: handBlatt, spruchFertig, kampfWeiter: () => kampfBlatt(), ziehen: () => { if (P.S.lib.length) tu(tx('zieht eine Karte.'), S => T.zieh(S)); else melde(tx('Die Bibliothek ist leer.')); },
+  los, verlassen, tischAuf: zeigTisch, spMenue: menue, leben, bib: bibliothek, steine, handwerk: handBlatt, spruchFertig: fertigEigen, compWeiter, ziehen: () => { if (P.S.lib.length) tu(tx('zieht eine Karte.'), S => T.zieh(S)); else melde(tx('Die Bibliothek ist leer.')); },
   zoneAuf: e => { const z = e.dataset.z; zoneBlatt(T.ZONEN[z], () => P.S[z]); }, gegWahl: e => { gegner = e.dataset.p; male(); }, gegInfo: e => gegInfo(e.dataset.p),
   verlauf: () => zeigBlatt(`<h2>${tx('Verlauf')}</h2><div class="verlauf">${[...P.log].reverse().map(t => `<p>${esc(t)}</p>`).join('')}</div>`),
   compStart, compNeu, compBlock: blockBlatt, angreifen: angriffBlatt,
-  compStapel: stapelBlatt, zugEnde: () => { if (P.comp) { if (dran() === ich.pid && !P.comp.ende) zugWeiter(); return; } if (!P.allein && stand !== 'offen') return melde(tx('Gerade keine Verbindung. Ich versuche es weiter.')); let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.reihe[i] !== ich.pid && !P.leute[P.reihe[i]]?.da); const z = { nr: P.zug.nr + 1, i }; if (!P.allein) sende({ t: 'zug', zug: z }); neuerZug(z); male(); },
+  zugEnde: () => { if (P.comp) { if (dran() === ich.pid && !P.comp.ende) zugWeiter(); return; } if (!P.allein && stand !== 'offen') return melde(tx('Gerade keine Verbindung. Ich versuche es weiter.')); let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.reihe[i] !== ich.pid && !P.leute[P.reihe[i]]?.da); const z = { nr: P.zug.nr + 1, i }; if (!P.allein) sende({ t: 'zug', zug: z }); neuerZug(z); male(); },
 };

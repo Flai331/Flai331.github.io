@@ -135,12 +135,12 @@ function warumNichtHaupt(S, lage) {
 /** Fehlt ein Ziel, das der Zauber braucht? Nur bei vollständig verstandenen Texten (601.2c) */
 function warumKeinZiel(w, S, c, k, lage) {
   const f = lies(k); if (!w || f.stufe !== 'voll') return '';
-  if (f.spruch.some(e => e.t === 'gegen')) return lage.gegner ? '' : tx('Das geht nur, während ein Zauber des Computers auf dem Stapel liegt.');
+  if (f.spruch.some(e => e.t === 'gegen')) return gegenziele(k, lage.zauber).length ? '' : tx('Auf dem Stapel liegt kein Zauber, den diese Karte neutralisieren kann.');
   const fehlt = z => z && !z.bis && z.art !== 'spieler' && !(z.art === 'alles') && !W.kandidaten(w, S.pid, z, c).length;
   if (f.spruch.some(e => fehlt(e.ziel) || fehlt(e.von)) || (f.verzaubert && !W.kandidaten(w, S.pid, { art: 'creature' }, c).length)) return tx('Es gibt gerade kein erlaubtes Ziel.');
   return '';
 }
-/** k: gespielte Kartenseite; lage zusätzlich: gegner (fremder Zauber liegt auf dem Stapel); w: Welt für die Zielprüfung */
+/** k: gespielte Kartenseite; lage zusätzlich: zauber (Karten der fremden Zauber auf dem Stapel), ende (Endsegment); w: Welt für die Zielprüfung */
 export function warumNichtSpielen(S, K, k, lage, c, w) {
   if (!k) return '';
   if (istLand(k)) {
@@ -175,9 +175,27 @@ export function zahleAkt(S, K, c, a, x = 0) {
   if (Array.isArray(a.gibt)) gibMana(S, a.gibt);
   return ok;
 }
-/** lohnt ein Stopp, damit der Spieler reagieren kann? */
-export const kannReagieren = (S, K) => S.hand.some(c => { const k = K.get(c.id); if (!k || istLand(k) || !C.spontan(k) || lies(k).spruch.some(e => e.t === 'gegen')) return false; const p = preis(S, K, c, k); return !!p.kosten && kannZahlen(S, K, p.kosten, p.steuer); })
-  || S.bf.some(c => !c.zu && faehigkeiten(seite(K.get(c.id), c.rueck ? 1 : 0)).some(a => !a.gibt && !a.hexerei && !a.sonst.length && !warumNichtAkt(S, K, c, a, { dran: true })));
+const GEGENARTEN = /^(artifact|enchantment|creature|noncreature|instant|sorcery|planeswalker|legendary)$/;
+/** Gegenzauber? {art, zahlt, ganz}; ganz = der Text besteht nur aus dem Neutralisieren. Unbekannte Einschränkungen prüft der Spieler */
+export function gegenzauber(k) {
+  if (!k || !istSpruch(k)) return null; const l = lies(k).spruch, e = l.find(e => e.t === 'gegen'); if (e) return { art: e.art, zahlt: e.zahlt, ganz: l.length === 1 };
+  const m = String(k.text || '').match(/counter target ([a-z, ]*?)spell\b(?: unless its controller pays \{(\d+)\})?/i); if (!m) return null;
+  const art = m[1].trim().split(/,? or |, /); return { art: art.every(a => GEGENARTEN.test(a)) ? art.join(' or ') : '', zahlt: +m[2] || 0, ganz: false };
+}
+export const unkonterbar = k => !!k && !!lies(k).unkonterbar;
+/** welche der Zauber (Kartendaten) dieser Gegenzauber als Ziel haben darf */
+export const gegenziele = (k, zauber = []) => { const g = gegenzauber(k); return g ? zauber.filter(z => C.gegenPasst(g.art, z)) : []; };
+/**
+ * Lohnt ein Stopp, damit der Spieler reagieren kann? Nur, wenn er etwas Schnelles hat, das er bezahlen und spielen darf.
+ * Fähigkeiten von Ländern und Umwandeln zählen nur im Endsegment, sonst hielte das Spiel ständig an.
+ */
+export function kannReagieren(S, K, lage = {}, w) {
+  const l = { dran: false, stapel: true, ...lage };
+  const geht = (c, k, o = {}) => { if (!k || istLand(k) || !C.spontan(k) || warumNichtSpielen(S, K, k, l, c, w)) return false; if (gegenzauber(k)?.ganz === false && !l.zauber?.length && /^counter/i.test(k.text)) return false; const p = preis(S, K, c, k, o); return !!p.kosten && kannZahlen(S, K, p.kosten, p.steuer); };
+  return [...S.hand, ...S.cz].some(c => { const k = K.get(c.id); return geht(c, seite(k)) || geht(c, andereSeite(k)) || (l.ende && !!umwandeln(k) && S.hand.includes(c) && kannZahlen(S, K, umwandeln(k))); })
+    || S.gy.some(c => { const k = K.get(c.id), statt = rueckblende(k); return !!statt && geht(c, k, { statt }); })
+    || S.bf.some(c => { const k = !c.zu && seite(K.get(c.id), c.rueck ? 1 : 0); return k && (l.ende || !istLand(k)) && faehigkeiten(k).some(a => !a.gibt && !a.hexerei && !a.sonst.length && !warumNichtAkt(S, K, c, a, l)); });
+}
 
 // ---- Kampf ----
 /** warum diese Kreatur nicht angreifen darf (508.1a) */
