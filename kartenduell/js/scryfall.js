@@ -78,7 +78,7 @@ export async function sammelAbruf(ids, fortschritt, nurNetz) {
 export const bulkInfo = async () => ((await frag('/bulk-data'))?.data || []).map(x => ({ ...x, download_uri: x.jsonl_download_uri || x.download_uri, size: x.size || x.compressed_size || 0 }));
 /** Karten, deren id bekannt ist, nachladen, wenn sie fehlen */
 export async function sorgeFuer(ids) {
-  const fehlt = [...new Set(ids)].filter(i => UUID.test(i) && !karten.has(i));
+  const fehlt = [...new Set(ids)].filter(i => UUID.test(i) && typeof karten.get(i)?.text !== 'string');   // auch ältere Einträge ohne Kartentext
   if (fehlt.length) await sammelAbruf(fehlt.map(id => ({ id })));
   return fehlt.length > 0;
 }
