@@ -42,6 +42,7 @@ export function schlank(c) {
     rueck: !c.image_uris && !!f[1]?.image_uris, selten: c.rarity,
     marken: (c.all_parts || []).filter(p => p.component === 'token').map(p => p.id),
     foilOk: (c.finishes || []).some(x => x !== 'nonfoil'), normalOk: (c.finishes || ['nonfoil']).includes('nonfoil'),
+    legalities: c.legalities && Object.fromEntries(['commander', 'standard', 'pioneer', 'modern'].map(f => [f, c.legalities[f]])),
     eur: zahl(c.prices?.eur), eurFoil: zahl(c.prices?.eur_foil), stand: Date.now(),
   };
 }
@@ -91,6 +92,10 @@ export async function unscharf(text) {
 export async function drucke(name, set) {
   const r = await frag('/cards/search?unique=prints&order=released&q=' + encodeURIComponent(`!"${vorn(name).replace(/"/g, '')}" game:paper` + (set ? ` set:${set}` : '')));
   return (r?.data || []).map(merke);
+}
+export async function ersatzSuche(q, ohne) {
+  const r = await frag('/cards/search?unique=cards&order=edhrec&q=' + encodeURIComponent(q));
+  return (r?.data || []).filter(c => !ohne.has(c.name)).slice(0, 24).map(merke);
 }
 export async function sucheMarken(text) {
   const r = await frag('/cards/search?unique=cards&q=' + encodeURIComponent(`t:token ${text.replace(/[":()]/g, ' ')}`));

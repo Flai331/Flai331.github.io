@@ -1,6 +1,7 @@
 import { hol, leg } from './speicher.js';
 import * as S from './scryfall.js';
 import * as L from './listen.js';
+import * as R from './regeln.js';
 import * as Lesen from './lesen.js';
 import { starte as starteKamera } from './kamera.js';
 import * as Spiel from './spiel.js';
@@ -24,7 +25,7 @@ function neuesDeck(n) { const d = { id: neueId(), name: n || `Deck ${Z.decks.len
 
 // ---- Ansichten ----
 const SEITEN = { scan: seiteScan, sammlung: seiteSammlung, decks: () => Z.deck ? seiteDeck() : seiteDecks(), spielen: Spiel.seite, hilfe: seiteHilfe };
-export function zeig(s, oben) { if (s && s !== Z.s) { Z.s = s; oben = true; } $('#seite').innerHTML = SEITEN[Z.s](); document.querySelectorAll('#leiste button').forEach(b => { const j = b.dataset.s === Z.s; b.classList.toggle('jetzt', j); j ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); if (oben) $('#seite').scrollTop = 0; }
+export function zeig(s, oben) { if (s && s !== Z.s) { Z.s = s; oben = true; } if (!Z.deck) Z.frisch = null; else if (Z.s === 'decks' && Z.frisch !== Z.deck) { Z.frisch = Z.deck; auffrischen(aktDeck()); } $('#seite').innerHTML = SEITEN[Z.s](); document.querySelectorAll('#leiste button').forEach(b => { const j = b.dataset.s === Z.s; b.classList.toggle('jetzt', j); j ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); if (oben) $('#seite').scrollTop = 0; }
 
 function zielWahl() {
   return `<label><span>Die Karten kommen in</span><select id="ziel"><option value="sammlung">Meine Sammlung</option><option value="neu">Neues Deck</option>${Z.decks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`.replace(`value="${Z.opt.ziel}"`, `value="${Z.opt.ziel}" selected`)
@@ -49,7 +50,22 @@ function seiteSammlung() {
     : '<div class="feld"><p>Hier ist noch nichts drin. Scanne deine Karten oder lies eine CSV-Datei aus der Kartenkiste, aus Moxfield oder ManaBox ein.</p><div class="reihe"><button class="haupt" data-a="geh" data-z="scan">Karten scannen</button><button data-a="importAuf">CSV-Datei einlesen</button></div></div>'}`;
 }
 function seiteDecks() {
-  return `<h1>Meine Decks</h1><div class="reihe" style="margin-bottom:12px"><button class="haupt" data-a="deckNeu">Neues Deck</button><button data-a="importAuf">Liste einlesen</button></div>${Z.decks.map(d => { const erste = d.karten.find(x => x.zone === 'chef') || d.karten.find(x => !/Land/.test(K.get(x.id)?.typ || 'Land')) || d.karten[0]; return `<button class="feld" style="width:100%;text-align:start" data-a="deckAuf" data-i="${d.id}"><span class="zeile" style="padding:0">${erste ? kbild(erste.id, 'small') : kbild('', 'small', 0, 'leer')}<span class="txt">${esc(d.name)}<small>${mz(zahl(d.karten), 'Karte', 'Karten')}</small></span><span class="preis">${S.euro(S.wert(d.karten).summe)}</span></span></button>`; }).join('') || '<p class="klein">Noch kein Deck. Leg eins an oder scanne direkt in ein neues Deck.</p>'}`;
+  return `<h1>Meine Decks</h1><div class="reihe" style="margin-bottom:12px"><button class="haupt" data-a="deckNeu">Neues Deck</button><button data-a="importAuf">Liste einlesen</button></div>${Z.decks.map(d => { const erste = d.karten.find(x => x.zone === 'chef') || d.karten.find(x => !/Land/.test(K.get(x.id)?.typ || 'Land')) || d.karten[0]; return `<button class="feld" style="width:100%;text-align:start" data-a="deckAuf" data-i="${d.id}"><span class="zeile" style="padding:0">${erste ? kbild(erste.id, 'small') : kbild('', 'small', 0, 'leer')}<span class="txt">${esc(d.name)}<small>${mz(zahl(d.karten), 'Karte', 'Karten')} · ${regelKurz(d)}</small></span><span class="preis">${S.euro(S.wert(d.karten).summe)}</span></span></button>`; }).join('') || '<p class="klein">Noch kein Deck. Leg eins an oder scanne direkt in ein neues Deck.</p>'}`;
+}
+const formatName = f => R.FORMATE[f].split(' (')[0];
+function regelKurz(d) {
+  const f = R.formatVon(d), v = R.pruefe(d, K, f), n = v.filter(x => !x.hinweis).length;
+  return `${formatName(f)} · ${n ? `<span class="schlecht">${mz(n, 'Verstoß', 'Verstöße')}</span>` : v.length ? 'noch nicht geprüft' : 'regelkonform'}`;
+}
+function regelFeld(d) {
+  const f = R.formatVon(d), v = R.pruefe(d, K, f);
+  const knopf = (a, i, t) => `<button data-a="${a}" data-v="${i}">${t}</button>`, basis = j => d.karten[j].zone === 'main' && K.has(d.karten[j].id) && R.istBasis(K.get(d.karten[j].id));
+  const knoepfe = (x, i) => x.tun === 'laender' ? knopf('regelLand', i, 'Länder hinzufügen')
+    : x.tun === 'kuerzen' ? (x.idx.some(basis) ? knopf('regelBasis', i, 'Standardländer entfernen') : '') + knopf('regelKuerzen', i, 'Karten auswählen')
+      : x.tun === 'weniger' ? knopf('regelWeniger', i, `Auf ${R.grenze(K.get(d.karten[x.idx[0]].id), f)} reduzieren`) + knopf('regelErsatz', i, 'Ersatz suchen')
+        : x.tun === 'ersatz' ? knopf('regelErsatz', i, 'Ersatz suchen') : x.tun === 'chef' && x.kandidaten.length ? knopf('regelChef', i, 'Kommandeur wählen') : x.tun === 'zone' ? knopf('regelZone', i, 'Ins Hauptdeck') : '';
+  return `<div class="feld"><h2>Regelprüfung</h2><label><span>Format</span><select id="format">${Object.entries(R.FORMATE).map(([k, t]) => `<option value="${k}" ${k === f ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+  ${v.some(x => !x.hinweis) ? '' : v.length ? '<p class="klein">Bisher kein Verstoß gefunden.</p>' : '<p class="gut">Regelkonform</p>'}${v.map((x, i) => { const b = knoepfe(x, i); return `<div class="zeile"><div class="txt ${x.hinweis ? 'klein' : ''}">${esc(x.text)}${b ? `<div class="reihe">${b}</div>` : ''}</div></div>`; }).join('')}</div>`;
 }
 const GRUPPEN = [['Kreaturen', /Creature/], ['Planeswalker', /Planeswalker/], ['Länder', /Land/], ['Artefakte', /Artifact/], ['Verzauberungen', /Enchantment/], ['Spontanzauber', /Instant/], ['Hexereien', /Sorcery/], ['Andere', /./]];
 const aktDeck = () => Z.decks.find(d => d.id === Z.deck);
@@ -60,15 +76,87 @@ function seiteDeck() {
   const kurve = Array(8).fill(0); for (const x of haupt) { const k = K.get(x.id); if (k && !/Land/.test(S.vorn(k.typ))) kurve[Math.min(7, Math.floor(k.mw))] += x.n; } const mx = Math.max(1, ...kurve);
   const zeile = x => { const k = K.get(x.id); return `<div class="zeile">${kbild(x.id, 'small')}<button class="txt" data-a="deckKarte" data-i="${d.karten.indexOf(x)}">${esc(name(k))} <span>${mana(k?.kosten)}</span><small>${set(k)}${x.foil ? ' · Foil' : ''}</small></button><span class="preis">${x.n} × ${S.euro(S.preis(x.id, x.foil))}</span></div>`; };
   return `<div class="reihe" style="margin-bottom:12px"><button data-a="deckZu" style="flex:none">Alle Decks</button></div><h1>${esc(d.name)}</h1>${werte(d.karten)}<div class="reihe" style="margin-bottom:12px"><button class="haupt" data-a="deckSpielen" ${haupt.length ? '' : 'disabled'}>Damit spielen</button><button data-a="deckScan">Karten scannen</button><button data-a="deckMehr">Mehr</button></div>
+  ${regelFeld(d)}
   ${haupt.length ? `<div class="feld"><h2>Manakosten</h2><div class="kurve">${kurve.map((n, i) => `<div>${n || ''}<i style="height:${n / mx * 46}px"></i></div>`).join('')}</div><div class="kurve" style="height:auto;margin:0">${kurve.map((_, i) => `<div>${i}${i === 7 ? '+' : ''}</div>`).join('')}</div></div>` : ''}
   ${teile.map(([n, l]) => `<div class="feld"><h2>${n} (${zahl(l)})</h2>${l.sort((a, b) => (K.get(a.id)?.mw || 0) - (K.get(b.id)?.mw || 0) || name(K.get(a.id)).localeCompare(name(K.get(b.id)), 'de')).map(zeile).join('')}</div>`).join('') || '<div class="feld">Noch keine Karten. Tippe auf „Karten scannen“.</div>'}`;
 }
 function seiteHilfe() {
   return `<h1>Hilfe</h1><div class="feld"><h2>Decks einscannen</h2><p>Wähle unter „Scannen“, in welches Deck die Karten sollen, und starte die Kamera. Ein einfarbiger Untergrund und gutes Licht helfen. Liegt eine Karte mehrmals im Deck, tippe auf „Noch eine“.</p><p>Beim Übernehmen kannst du jede Karte prüfen und einen anderen Druck wählen, denn davon hängt der Preis ab.</p></div>
+  <div class="feld"><h2>Deckregeln</h2><p>Jedes Deck wird nach seinem Format geprüft: Commander, Normal, Standard, Pioneer oder Modern. Unter „Regelprüfung“ steht, was nicht passt und was stattdessen hineingehört, von Standardländern bis zum Kartentausch. Spielen kannst du trotzdem.</p></div>
   <div class="feld"><h2>Aus der Kartenkiste übernehmen</h2><p>Öffne dort in der Sammlung „Import und Export“ und speichere die CSV-Datei. Wähle sie hier unter „Liste oder CSV-Datei einlesen“ aus. Decks holst du dort mit „Deckliste kopieren“ und fügst den Text hier ein. Dateien von Moxfield und ManaBox gehen genauso.</p></div>
-  <div class="feld"><h2>Gegeneinander spielen</h2><p>Einer tippt unter „Spielen“ auf „Partie eröffnen“ und gibt den Code oder den Link weiter. Die anderen treten damit bei. Bis zu vier Leute passen an einen Tisch.</p><p>Der Tisch funktioniert wie ein echter: Ihr legt, tappt und zählt selbst und achtet selbst auf die Regeln. Deshalb gehen alle Karten, die es gibt. Kurz tippen tappt eine Karte, lange drücken zeigt sie groß mit allen Aktionen.</p></div>
+  <div class="feld"><h2>Gegeneinander spielen</h2><p>Einer tippt unter „Spielen“ auf „Partie eröffnen“ und gibt den Code oder den Link weiter. Die anderen treten damit bei. Bis zu vier Leute passen an einen Tisch.</p><p>Der Tisch funktioniert wie ein echter: Ihr legt, tappt und zählt selbst und achtet selbst auf die Regeln; am Spieltisch prüft die App nichts. Deshalb gehen alle Karten, die es gibt. Kurz tippen tappt eine Karte, lange drücken zeigt sie groß mit allen Aktionen.</p></div>
+  <div class="feld"><h2>Gegen den Computer</h2><p>Unter „Spielen“ wählst du ein bis drei Computergegner und ihre Decks, auch ohne Internet. Der Computer legt Länder, spielt Karten nach seinem Mana, greift an und blockt. Er versteht keine Kartentexte: Fähigkeiten und Zaubersprüche handelst du selbst ab, auch seine. Tippe dafür auf seine Karten oder auf seinen Namen oben. Beim Kampf zählen nur Stärke, Widerstand, Marken, Fliegen, Reichweite, Eile, Wachsamkeit und Verteidiger.</p></div>
   <div class="feld"><h2>Preise und Daten</h2><p>Kartendaten, Bilder und Preise kommen von Scryfall. Die Preise in Euro sind die von Cardmarket und ändern sich einmal am Tag. Sie sind ein Anhaltspunkt, der Zustand deiner Karte zählt nicht mit.</p><p>Sammlung und Decks liegen nur in diesem Browser. Sichere die Sammlung ab und zu als CSV und kopiere deine Decklisten.</p></div>
   <p class="klein">Kartenduell is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Kartenduell gehört nicht zu Scryfall oder zur Kartenkiste.</p>`;
+}
+
+// ---- Regelverstöße beheben ----
+/** fehlende Legalitäten und alte Preise eines Decks nachladen */
+async function auffrischen(d) {
+  if (!d) return;
+  const ids = [...new Set([...S.alt(d.karten), ...d.karten.map(x => x.id).filter(i => !K.get(i)?.legalities)])].filter(i => S.UUID.test(i)); if (!ids.length) return;
+  try { await S.sammelAbruf(ids.map(id => ({ id }))); if (!$('#blatt').open && !/INPUT|SELECT/.test(document.activeElement?.tagName)) zeig(); } catch { /* ohne Netz bleibt der Hinweis „noch nicht geprüft“ */ }
+}
+const verstoss = el => { const d = aktDeck(), f = R.formatVon(d); return { d, f, v: R.pruefe(d, K, f)[+el.dataset.v] }; };
+const geaendert = () => { sichern('decks'); zeig(); };
+/** n Stück eines Eintrags aus dem Deck nehmen */
+function nimmWeg(d, x, n) { x.n -= n; if (x.n <= 0) d.karten.splice(d.karten.indexOf(x), 1); }
+function verschiebe(d, x, zone, n = x.n) { nimmWeg(d, x, n); proDeck(d, { ...x, zone, n }); }
+async function landKarte(d, name) { return [...d.karten, ...Z.sammlung].find(x => K.get(x.id)?.name === name)?.id || (await S.nachName(name))?.id; }
+async function laenderDazu(el) {
+  const { d, v } = verstoss(el); if (!v) return; el.disabled = true;
+  try {
+    const neu = []; for (const [name, n] of Object.entries(v.laender)) { const id = await landKarte(d, name); if (!id) { el.disabled = false; return melde(`${R.LANDNAME[name]} wurde nicht gefunden.`); } neu.push({ id, n }); }
+    for (const x of neu) proDeck(d, x); geaendert(); melde(`${mz(zahl(neu), 'Standardland', 'Standardländer')} hinzugefügt.`);
+  } catch (e) { melde(e.message); el.disabled = false; }
+}
+function basisWeg(el) {
+  const { d, v } = verstoss(el); if (!v) return; let n = 0;
+  while (n < v.n) { const x = d.karten.filter(y => y.zone === 'main' && K.has(y.id) && R.istBasis(K.get(y.id))).sort((a, b) => b.n - a.n)[0]; if (!x) break; nimmWeg(d, x, 1); n++; }
+  geaendert(); melde(`${mz(n, 'Standardland', 'Standardländer')} entfernt.`);
+}
+function kuerzen(el) {
+  const { d, v } = verstoss(el); if (!v) return; let offen = v.n;
+  const rang = x => { const k = K.get(x.id); return k && R.istBasis(k) ? 99 : k?.mw || 0; }, liste = v.idx.map(i => d.karten[i]).sort((a, b) => rang(b) - rang(a));
+  const mal = () => zeigBlatt(`<h2>Noch ${mz(offen, 'Karte', 'Karten')} entfernen</h2><p class="klein">Antippen entfernt ein Stück. Vorn stehen Standardländer und teure Karten.</p><div class="gitter">${liste.map((x, i) => x.n > 0 ? `<button data-b="w" data-i="${i}">${kbild(x.id, 'small')}<b>${x.n}×</b> ${esc(name(K.get(x.id)))}</button>` : '').join('')}</div><div class="reihe"><button data-b="zu">Fertig</button></div>`,
+    { w: e => { nimmWeg(d, liste[+e.dataset.i], 1); geaendert(); if (--offen > 0) mal(); else schliess(); } });
+  mal();
+}
+function weniger(el) { const { d, v } = verstoss(el); if (!v) return; let offen = v.n; for (const x of v.idx.map(i => d.karten[i])) { const n = Math.min(offen, x.n); if (n) nimmWeg(d, x, n); offen -= n; } geaendert(); }
+function kommandeurWahl(el) {
+  const { d, v } = verstoss(el); if (!v) return; const l = v.kandidaten.map(i => d.karten[i]);
+  zeigBlatt(`<h2>Wer soll Kommandeur sein?</h2><div class="gitter">${l.map((x, i) => `<button data-b="w" data-i="${i}">${kbild(x.id, 'small')}${esc(name(K.get(x.id)))}</button>`).join('')}</div>`, { w: e => {
+    const x = l[+e.dataset.i], neu = { ...x, zone: 'chef', n: 1 };
+    nimmWeg(d, x, 1); for (const y of d.karten.filter(y => y.zone === 'chef')) verschiebe(d, y, 'main'); proDeck(d, neu); schliess(); geaendert(); } });
+}
+function insHaupt(el) { const { d, v } = verstoss(el); if (!v) return; for (const x of v.idx.map(i => d.karten[i])) verschiebe(d, x, 'main'); geaendert(); }
+async function ersatz(el) {
+  const { d, f, v } = verstoss(el); if (!v) return;
+  const ziele = v.idx.map(i => d.karten[i]), alt = K.get(ziele[0].id), farben = R.deckFarben(d, K, f);
+  const namen = new Set(d.karten.map(x => K.get(x.id)?.name)), opt = { format: f, farben, namen };
+  const knopf = (k, foil) => `<button data-b="w" data-i="${k.id}" data-f="${foil ? 1 : ''}">${kbild(k.id, 'small')}${esc(name(k))}<br>${S.euro(S.preis(k.id, foil))}</button>`;
+  const tausche = e => {
+    const k = K.get(e.dataset.i); let offen = Math.min(v.n, R.grenze(k, f));
+    for (const x of ziele) { const n = Math.min(offen, x.n); if (!n) continue; nimmWeg(d, x, n); proDeck(d, { id: k.id, foil: !!e.dataset.f, zone: x.zone, n }); offen -= n; }
+    schliess(); geaendert(); melde(`${name(alt)} gegen ${name(k)} getauscht.`);
+  };
+  const kopf = `<h2>Ersatz für ${esc(name(alt))}</h2>`;
+  if (R.istBasis(alt)) {   // falsches Standardland: nur passende Standardländer
+    const b = zeigBlatt(`${kopf}<p>Scryfall sucht …</p>`);
+    try {
+      const l = []; for (const n of Object.keys(R.laender(d, K, 5, f))) { const id = await landKarte(d, n); if (id) l.push(K.get(id)); }
+      if (b.isConnected && $('#blatt').open) zeigBlatt(`${kopf}<div class="gitter">${l.map(k => knopf(k)).join('') || 'Nichts Passendes gefunden.'}</div>`, { w: tausche });
+    } catch (e) { melde(e.message); schliess(); }
+    return;
+  }
+  const eigene = [...new Map(Z.sammlung.filter(x => K.has(x.id) && R.passend(K.get(x.id), alt, opt)).map(x => [K.get(x.id).name, x])).values()].sort((a, b) => Math.abs(K.get(a.id).mw - alt.mw) - Math.abs(K.get(b.id).mw - alt.mw)).slice(0, 24);
+  const b = zeigBlatt(`${kopf}${eigene.length ? `<h3>Aus deiner Sammlung</h3><div class="gitter">${eigene.map(x => knopf(K.get(x.id), x.foil)).join('')}</div>` : '<p class="klein">In deiner Sammlung ist nichts Passendes.</p>'}<h3>Von Scryfall</h3><div id="wSuche"><p class="klein">Scryfall sucht …</p></div>`, { w: tausche });
+  const q = [R.haupttyp(alt) && `t:${R.haupttyp(alt).toLowerCase()}`, '-t:basic', `mv>=${Math.max(0, alt.mw - 1)}`, `mv<=${alt.mw + 1}`, f !== 'normal' && `legal:${f}`, farben.size ? `id<=${[...farben].join('').toLowerCase()}` : 'id:c', 'game:paper'].filter(Boolean).join(' ');
+  const ort = b.querySelector('#wSuche');
+  try {
+    const l = (await S.ersatzSuche(q, namen)).filter(k => !eigene.some(x => K.get(x.id).name === k.name));
+    if (ort.isConnected) ort.innerHTML = l.length ? `<div class="gitter">${l.map(k => knopf(k)).join('')}</div>` : '<p class="klein">Nichts Passendes gefunden.</p>';
+  } catch (e) { if (ort.isConnected) ort.innerHTML = `<p class="schlecht">${esc(e.message)}</p>`; }
 }
 
 // ---- Scannen ----
@@ -154,10 +242,11 @@ const TUN = {
   sammelKarte: el => { const x = Z.sammlung[+el.dataset.i]; if (!x) return; const neu = () => { sichern('sammlung'); zeig(); }; karteBlatt(x, { neu, raus: () => { Z.sammlung.splice(Z.sammlung.indexOf(x), 1); neu(); }, extra: '<button data-b="inDeck">In ein Deck</button>', tun: { inDeck: () => zeigBlatt(`<h2>In welches Deck?</h2><div class="reihe">${Z.decks.map(d => `<button data-b="w" data-i="${d.id}">${esc(d.name)}</button>`).join('') || 'Leg zuerst ein Deck an.'}</div>`, { w: e => { const d = Z.decks.find(y => y.id === e.dataset.i); proDeck(d, { ...x, n: 1 }); sichern('decks'); schliess(); melde(`In „${d.name}“ gelegt.`); } }) } }); },
   csvRaus: () => { ladeDatei(L.csvSchreiben(Z.sammlung, K), `kartenduell-${new Date().toLocaleDateString('sv')}.csv`); if (!window.KartenduellApp) melde('CSV-Datei gespeichert.'); }, preiseNeu: () => preise(Z.sammlung),
   geh: el => zeig(el.dataset.z), deckNeu: () => frageName('Neues Deck', `Deck ${Z.decks.length + 1}`, n => { Z.deck = neuesDeck(n).id; sichern('decks'); zeig(null, true); }),
-  deckAuf: el => { Z.deck = el.dataset.i; zeig(null, true); preise(aktDeck().karten, true); }, deckZu: () => { Z.deck = null; zeig(null, true); },
+  deckAuf: el => { Z.deck = el.dataset.i; zeig(null, true); }, deckZu: () => { Z.deck = null; zeig(null, true); },
   deckScan: () => { Z.opt.ziel = Z.deck; sichern('opt'); zeig('scan'); }, deckSpielen: () => { Spiel.waehle(Z.deck); zeig('spielen'); },
   deckKarte: el => { const d = aktDeck(), x = d.karten[+el.dataset.i]; if (!x) return; const neu = () => { sichern('decks'); zeig(); }, nach = z => () => { d.karten.splice(d.karten.indexOf(x), 1); proDeck(d, { ...x, zone: z }); schliess(); neu(); };
     karteBlatt(x, { neu, raus: () => { d.karten.splice(d.karten.indexOf(x), 1); neu(); }, extra: (x.zone !== 'main' ? '<button data-b="main">Ins Hauptdeck</button>' : '') + (x.zone !== 'chef' ? '<button data-b="chef">Als Kommandeur</button>' : '') + (x.zone !== 'side' ? '<button data-b="side">Ins Sideboard</button>' : ''), tun: { main: nach('main'), chef: nach('chef'), side: nach('side') } }); },
+  regelLand: laenderDazu, regelBasis: basisWeg, regelKuerzen: kuerzen, regelWeniger: weniger, regelErsatz: ersatz, regelChef: kommandeurWahl, regelZone: insHaupt,
   deckMehr: () => { const d = aktDeck(); zeigBlatt(`<h2>${esc(d.name)}</h2><div class="reihe"><button data-b="name">Umbenennen</button><button data-b="kopie">Deckliste kopieren</button><button data-b="csv">Als CSV sichern</button><button data-b="preis">Preise erneuern</button><button class="weg" data-b="weg">Deck löschen</button></div>`, { name: () => frageName('Deck umbenennen', d.name, n => { d.name = n; sichern('decks'); zeig(); }), kopie: async () => { const t = L.deckText(d.karten, K); if (await kopier(t)) { schliess(); melde('Deckliste kopiert.'); } else zeigBlatt(`<h2>Deckliste</h2><textarea rows="12" readonly>${esc(t)}</textarea>`); }, csv: () => { ladeDatei(L.csvSchreiben(d.karten, K), 'deck.csv'); schliess(); }, preis: () => { schliess(); preise(d.karten); }, weg: () => sicherFrage(`„${d.name}“ löschen? Die Karten in deiner Sammlung bleiben.`, 'Deck löschen', () => { Z.decks.splice(Z.decks.indexOf(d), 1); Z.deck = null; if (Z.opt.ziel === d.id) Z.opt.ziel = 'sammlung'; sichern('decks', 'opt'); zeig(); }) }); },
 };
 document.addEventListener('click', e => { const k = e.target.closest('[data-a]'); if (k && !k.disabled) (TUN[k.dataset.a] || Spiel.TUN[k.dataset.a])?.(k, e); });
@@ -168,7 +257,7 @@ $('#seite').addEventListener('input', e => {
   if (t.id === 'suche') { Z.such = t.value; clearTimeout(tz); tz = setTimeout(() => { $('#gitter').innerHTML = gitter(gefiltert()); }, 150); }
   if (t.id === 'tippen') { clearTimeout(tz); tz = setTimeout(async () => { try { const N = await Lesen.holeNamen(); $('#vorschlag').innerHTML = N.beginnt(t.value).map(n => `<button data-a="vor" data-n="${esc(n)}">${esc(n)}</button>`).join(''); } catch (x) { melde(x.message); } }, 180); }
 });
-$('#seite').addEventListener('change', e => { const t = e.target; if (t.id === 'ziel') { Z.opt.ziel = t.value; sichern('opt'); zeig(); } if (t.id === 'auch') { Z.opt.auch = t.checked; sichern('opt'); } if (t.id === 'sort') { Z.sort = t.value; zeig(); } });
+$('#seite').addEventListener('change', e => { const t = e.target; if (t.id === 'ziel') { Z.opt.ziel = t.value; sichern('opt'); zeig(); } if (t.id === 'auch') { Z.opt.auch = t.checked; sichern('opt'); } if (t.id === 'sort') { Z.sort = t.value; zeig(); } if (t.id === 'format') { aktDeck().format = t.value; sichern('decks'); zeig(); } });
 $('#datei').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 1e7) return melde('Die Datei ist zu groß (höchstens 10 MB).'); importPruefen(await f.text(), f.name); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && kam) kamZu(); });
 

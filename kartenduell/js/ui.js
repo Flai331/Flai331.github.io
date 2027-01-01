@@ -16,6 +16,8 @@ export function blattStart() {
 export const kbild = (id, gross = 'normal', rueck, name) => { const k = karten.get(id); return `<span class="kb"><i>${esc(name || k?.name || 'Karte')}</i>${id ? `<img alt="" loading="lazy" draggable="false" src="${bild(id, gross, rueck && k?.rueck ? 'back' : 'front')}">` : ''}</span>`; };
 // fehlende Bilder ausblenden, dann ist der Name zu sehen
 document.addEventListener('error', e => { if (e.target.matches?.('.kb img')) e.target.style.display = 'none'; }, true);
-export const mana = s => esc(s).replace(/\{([^}]+)\}/g, (_, m) => `<b class="ma ma-${/^[WUBRG]$/.test(m) ? m : 'x'}">${m}</b>`);
+// Manafarben auf Deutsch: Weiß, Blau, Schwarz, Rot, Grün
+const FARBNAME = { W: 'Weiß', U: 'Blau', B: 'Schwarz', R: 'Rot', G: 'Grün' };
+export const mana = s => esc(s).replace(/\{([^}]+)\}/g, (_, m) => FARBNAME[m] ? `<b class="ma ma-${m}">${FARBNAME[m]}</b>` : `<b class="ma ma-x">${m.replace(/[WUBRG]/g, f => FARBNAME[f])}</b>`);
 export const mz = (n, e, m) => `${n.toLocaleString('de-DE')} ${n === 1 ? e : m}`;
 export async function kopier(t) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }

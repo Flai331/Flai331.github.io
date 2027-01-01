@@ -2,6 +2,8 @@
 import { hol, leg } from './speicher.js';
 import * as SF from './scryfall.js';
 import * as T from './tisch.js';
+import * as C from './computer.js';
+import { formatVon } from './regeln.js';
 import { Netz, neuerCode, codeSauber } from './netz.js';
 import { $, esc, melde, zeigBlatt, schliess, kbild, mana, mz, kopier } from './ui.js';
 
@@ -15,27 +17,126 @@ export async function start(a) {
   app = a; ich = await hol('ich', null).catch(() => null) || { pid: Math.random().toString(36).slice(2, 12), name: '' }; leg('ich', ich).catch(() => {});
   P = await hol('partie', null).catch(() => null); if (einladung() && P?.code !== einladung()) P = null;   // neue Einladung geht vor, die alte Partie bleibt bis zum Beitreten gespeichert
   addEventListener('hashchange', () => { if (einladung() && P?.code !== einladung()) location.reload(); });
-  if (P) { deckId = P.deckId; for (const l of Object.values(P.leute)) l.da = false; if (!P.allein) verbinde(); if (P.id && P.S) zeigTisch(); }
+  if (P) { deckId = P.deckId; for (const l of Object.values(P.leute)) l.da = !!P.comp; if (!P.allein) verbinde(); if (P.id && P.S) zeigTisch(); }
 }
 const deck = () => app.decks().find(d => d.id === deckId), spielbar = d => d?.karten.filter(x => x.zone !== 'side').reduce((a, x) => a + x.n, 0) || 0;
 const werIst = pid => pid === ich.pid ? ich.name || 'Du' : P?.leute[pid]?.name || 'Mitspieler';
 const andere = () => Object.keys(P.leute).filter(p => !P.id || P.reihe.includes(p));
 
+// ---- Gegen den Computer ----
+let wahl = { n: 1, decks: [] }, takt = 0, gezeigt = null;
+const startLeben = d => d && formatVon(d) === 'commander' ? 40 : 20;
+function compFeld(ds) {
+  const d = deck(), feld = i => { const w = ds.some(x => x.id === wahl.decks[i]) ? wahl.decks[i] : deckId; return `<label><span>Deck von Computer ${i + 1}</span><select id="spGeg${i}" data-geg="${i}">${ds.map(x => `<option value="${x.id}" ${x.id === w ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`; };
+  return ds.length ? `<div class="feld"><h2>Gegen den Computer</h2><label><span>Wie viele Computergegner?</span><select id="spGegN">${[1, 2, 3].map(n => `<option ${n === wahl.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${Array.from({ length: wahl.n }, (_, i) => feld(i)).join('')}<button class="haupt" data-a="compStart" style="width:100%">Spiel starten</button><p class="klein" style="margin:10px 0 0">Geht ohne Internet. Jeder startet mit ${startLeben(d)} Leben. Der Computer versteht keine Kartentexte, Wirkungen handelst du ab.</p></div>` : '';
+}
+async function compStart() {
+  const d = deck(); if (!spielbar(d)) return melde('Wähle zuerst ein Deck.');
+  const decks = Array.from({ length: wahl.n }, (_, i) => app.decks().find(x => x.id === wahl.decks[i] && spielbar(x)) || d);
+  neueP('', true); P.allein = true; P.comp = { wahl: decks.map(x => x.id) }; await compNeu();
+}
+/** neue Partie mit den gewählten Decks */
+async function compNeu() {
+  const p = P, d = deck(); if (!spielbar(d)) return melde('Wähle zuerst ein Deck.');
+  const decks = p.comp.wahl.map(id => app.decks().find(x => x.id === id && spielbar(x)) || d), ids = [d, ...decks].flatMap(x => x.karten.map(y => y.id));
+  try { await SF.sorgeFuer(ids); } catch { /* ohne Netz reicht, was gespeichert ist */ }
+  if (P !== p) return;
+  if (ids.some(i => !K.has(i))) melde('Für manche Karten fehlen die Daten. Der Computer kann sie nicht ausspielen.', 6000);
+  p.leben = startLeben(d); p.leute = {}; p.comp = { wahl: p.comp.wahl, bots: {}, phase: '', angriff: null, ende: '' };
+  decks.forEach((x, i) => { const pid = `c${i + 1}`, S = C.neu(pid, x.karten, p.leben, K); p.comp.bots[pid] = S; p.leute[pid] = { name: `Computer ${i + 1}`, da: true, pub: null }; });
+  beginn(Math.random().toString(36).slice(2, 10), T.mische([ich.pid, ...Object.keys(p.comp.bots)]), { nr: 0, i: 0 });
+  pub(); if (p.reihe[0] !== ich.pid) p.comp.phase = 'anfang'; sichern(); male(); weiter();
+}
+const zustaende = () => ({ [ich.pid]: P.S, ...P.comp.bots });
+const pub = () => { for (const [p, S] of Object.entries(P.comp.bots)) P.leute[p].pub = T.offen(S); };
+/** wer ist ausgeschieden, ist die Partie vorbei? */
+function stand2() {
+  if (!P?.comp || !P.S) return;
+  for (const [p, S] of Object.entries(P.comp.bots)) { const l = P.leute[p], grund = C.verloren(S); if (grund && !l.aus) notiz(`${l.name} ${grund} und scheidet aus.`); l.aus = grund; }
+  const grund = C.verloren(P.S), ende = grund ? `Niederlage: Du ${{ 'hat keine Leben mehr': 'hast keine Leben mehr', 'hat 21 Kommandeursschaden': 'hast 21 Kommandeursschaden', 'hat 10 Giftmarken': 'hast 10 Giftmarken', 'kann nicht mehr ziehen': 'kannst nicht mehr ziehen' }[grund]}.` : Object.keys(P.comp.bots).every(p => P.leute[p].aus) ? 'Sieg: Alle Computergegner sind ausgeschieden.' : '';
+  if (ende && ende !== P.comp.ende) { notiz(ende); P.comp.angriff = null; setTimeout(() => zeigBlatt(`<h2>${esc(ende)}</h2><div class="reihe"><button class="haupt" data-b="neu">Neue Partie</button><button data-b="zu">Tisch ansehen</button></div>`, { neu: () => { schliess(); compNeu(); } })); }
+  P.comp.ende = ende;
+}
+const nach = () => { pub(); stand2(); sichern(); male(); };
+const dran = () => P.reihe[P.zug.i];
+function naechster() {
+  let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.leute[P.reihe[i]]?.aus);
+  P.comp.phase = P.reihe[i] === ich.pid ? '' : 'anfang'; neuerZug({ nr: P.zug.nr + 1, i }); nach(); weiter();
+}
+const weiter = () => { clearTimeout(takt); takt = setTimeout(compSchritt, window.COMP_PAUSE ?? 800); };
+/** ein Schritt des Computers; jeder Schritt ist gespeichert, so geht es nach dem Neuladen weiter */
+function compSchritt() {
+  const c = P?.comp; if (!c || !P.S || c.ende || $('#tisch').hidden || dran() === ich.pid) return;
+  if ($('#blatt').open) return weiter();
+  const pid = dran(), S = c.bots[pid], l = P.leute[pid], sag = t => notiz(`${l.name} ${t}`);
+  if (c.angriff) { if (gezeigt !== c.angriff) { gezeigt = c.angriff; blockBlatt(); } return; }   // nach dem Schließen geht es über „Blocken“ weiter
+  if (l.aus) return naechster();
+  rueck = [];
+  if (c.phase === 'anfang') { C.anfang(S, !(P.zug.nr === 0 && P.reihe.length === 2)); c.phase = 'land'; }
+  else if (c.phase === 'land') { const r = C.landLegen(S, K); if (r) sag(r.text); c.phase = 'zauber'; }
+  else if (c.phase === 'zauber') {
+    const r = C.zaubern(S, K); if (!r) c.phase = 'angriff';
+    else { sag(r.text); if (r.zauber) { const k = K.get(r.karte.id); zeigBlatt(`<h2>${esc(l.name)} wirkt ${esc(C.name(r.karte, K))}</h2><div class="gross">${kbild(r.karte.id)}</div><p class="regel">${mana(k?.text)}</p><p class="klein">Handle die Wirkung selbst ab. Karten und Leben des Computers änderst du durch Antippen am Tisch.</p><div class="reihe"><button class="haupt" data-b="zu">Erledigt</button></div>`); } }
+  } else if (c.phase === 'angriff') {
+    const alle = zustaende(), gegner = Object.fromEntries(P.reihe.filter(p => p !== pid && !P.leute[p]?.aus).map(p => [p, alle[p]])), a = C.angriff(S, gegner, K);
+    c.phase = 'ende';
+    if (a) {
+      sag(`greift ${a.ziel === ich.pid ? 'dich' : werIst(a.ziel)} an: ${a.angreifer.map(u => C.name(T.karte(S, u), K)).join(', ')}.`);
+      if (a.ziel === ich.pid) { c.angriff = { von: pid, angreifer: a.angreifer }; for (const u of a.angreifer) { const x = T.karte(S, u); if (!C.werte(x, K).wachsam) x.tap = 1; } navigator.vibrate?.(60); }
+      else { const D = alle[a.ziel], liste = a.angreifer.map(u => { const x = T.karte(S, u); return { c: x, w: C.werte(x, K) }; }); ergebnis(C.kampf(S, D, a.angreifer, C.blocke(D, liste, K), K, alle), a.ziel); }
+    }
+  } else { C.abwerfen(S, K); return naechster(); }
+  nach(); weiter();
+}
+function ergebnis(r, ziel) { notiz(`${r.schaden} Schaden an ${ziel === ich.pid && !ich.name ? 'dir' : werIst(ziel)}.${r.tot.length ? ` Gestorben: ${r.tot.join(', ')}.` : ''}`); }
+const kampfKarte = (x, w, i) => `<div class="zeile">${x.id ? kbild(x.id, 'small') : ''}<span class="txt">${i + 1}. ${esc(C.name(x, K))}<small>${w.st}/${w.wd}${w.flug ? ' · fliegt' : ''}${w.reichweite ? ' · Reichweite' : ''}</small></span></div>`;
+function blockBlatt() {
+  const { von, angreifer } = P.comp.angriff, A = P.comp.bots[von], liste = angreifer.map(u => T.karte(A, u)).filter(Boolean).map(c => ({ c, w: C.werte(c, K) })).filter(x => x.w), meine = C.blocker(P.S, K);
+  zeigBlatt(`<h2>${esc(werIst(von))} greift dich an</h2>${liste.map((x, i) => kampfKarte(x.c, x.w, i)).join('')}<h3>Deine Blocker</h3>${meine.map(b => `<label><span>${esc(C.name(b.c, K))} (${b.w.st}/${b.w.wd}) blockt</span><select data-block="${esc(b.c.u)}"><option value="">niemanden</option>${liste.map((a, i) => C.darfBlocken(a.w, b.w) ? `<option value="${esc(a.c.u)}">${i + 1}. ${esc(C.name(a.c, K))} (${a.w.st}/${a.w.wd})</option>` : '').join('')}</select></label>`).join('') || '<p class="klein">Du hast keine ungetappte Kreatur.</p>'}<div class="reihe"><button class="haupt" data-b="ok">Schaden verrechnen</button></div>`, {
+    ok: () => {
+      const blocks = {}; for (const s of $('#blatt').querySelectorAll('[data-block]')) if (s.value) (blocks[s.value] ||= []).push(s.dataset.block);
+      // die Angreifer sind schon getappt
+      ergebnis(C.kampf(A, P.S, angreifer, blocks, K, zustaende()), ich.pid); P.comp.angriff = null; rueck = []; schliess(); nach(); melde(P.log.at(-1)); weiter();
+    } });
+}
+function angriffBlatt() {
+  const meine = C.blocker(P.S, K).filter(x => x.w.st > 0), ziele = Object.keys(P.comp.bots).filter(p => !P.leute[p].aus);
+  if (!meine.length) return melde('Du hast keine ungetappte Kreatur mit Stärke.');
+  zeigBlatt(`<h2>Angreifen</h2><label><span>Wen?</span><select id="wZiel">${ziele.map(p => `<option value="${p}" ${p === gegner ? 'selected' : ''}>${esc(werIst(p))} (${P.comp.bots[p].leben} Leben)</option>`).join('')}</select></label>${meine.map(x => `<label class="hk"><input type="checkbox" data-an="${esc(x.c.u)}"><span>${esc(C.name(x.c, K))} (${x.w.st}/${x.w.wd}${x.w.flug ? ', fliegt' : ''})</span></label>`).join('')}<div class="reihe"><button class="haupt" data-b="ok">Angriff ausführen</button><button data-b="zu">Abbrechen</button></div>`, {
+    ok: () => {
+      const ids = [...$('#blatt').querySelectorAll('[data-an]:checked')].map(x => x.dataset.an), ziel = $('#wZiel').value, D = P.comp.bots[ziel];
+      if (!ids.length) return melde('Wähle mindestens einen Angreifer.');
+      const liste = ids.map(u => { const c = T.karte(P.S, u); return { c, w: C.werte(c, K) }; }), blocks = C.blocke(D, liste, K);
+      const text = Object.entries(blocks).map(([a, b]) => `${C.name(T.karte(D, b[0]), K)} blockt ${C.name(T.karte(P.S, a), K)}`).join(', ');
+      notiz(`${ich.name || 'Du'} ${ich.name ? 'greift' : 'greifst'} ${werIst(ziel)} an: ${liste.map(x => C.name(x.c, K)).join(', ')}.${text ? ` ${text}.` : ''}`);
+      ergebnis(C.kampf(P.S, D, ids, blocks, K, zustaende()), ziel); rueck = []; schliess(); nach(); zeigBlatt(`<h2>Kampf</h2><p>${esc(text || 'Keine Blocker.')}</p><p>${esc(P.log.findLast(t => /Schaden an/.test(t)))}</p><div class="reihe"><button class="haupt" data-b="zu">Weiter</button></div>`);
+    } });
+}
+/** Karte eines Computergegners von Hand ändern, z. B. nach deinem Entfernungszauber */
+function botKarte(pid, u) {
+  const S = P.comp.bots[pid], c = T.karte(S, u); if (!c) return; const [z] = T.wo(S, u), kn = (b, t) => `<button data-b="${b}">${t}</button>`;
+  const um = (text, f) => () => { f(); notiz(`${P.leute[pid].name}: ${C.name(c, K)} ${text}.`); schliess(); nach(); };
+  zeigBlatt(kopfKarte(c) + (z === 'bf' ? zaehler('+1/+1-Marken', 'plus', c.m.plus) + zaehler('−1/−1-Marken', 'minus', c.m.minus) : '') + `<div class="reihe">${z === 'gy' ? '' : kn('gy', 'Friedhof')}${z === 'ex' ? '' : kn('ex', 'Exil')}${kn('hand', 'Auf die Hand')}${z === 'bf' ? kn('tap', c.tap ? 'Enttappen' : 'Tappen') : kn('bf', 'Aufs Spielfeld')}${c.chef && z !== 'cz' ? kn('cz', 'Kommandozone') : ''}</div>`, {
+    gy: um('auf den Friedhof', () => T.bewege(S, u, 'gy')), ex: um('ins Exil', () => T.bewege(S, u, 'ex')), hand: um('auf die Hand', () => T.bewege(S, u, 'hand')), cz: um('in die Kommandozone', () => T.bewege(S, u, 'cz')), bf: um('aufs Spielfeld', () => T.bewege(S, u, 'bf')), tap: um(c.tap ? 'enttappt' : 'getappt', () => { c.tap = c.tap ? 0 : 1; }),
+    z: e => { T.marke(S, u, e.dataset.k, +e.dataset.d); nach(); botKarte(pid, u); } });
+}
+
 // ---- Lobby ----
 export function seite() {
   if (P?.id && P.S) return `<h1>Spielen</h1><div class="feld"><p>Deine Partie läuft noch.</p><div class="reihe"><button class="haupt" data-a="tischAuf">Zum Spieltisch</button><button class="weg" data-a="verlassen">Partie verlassen</button></div></div>`;
   const ds = app.decks().filter(spielbar), d = deck(); if (!d && ds.length) deckId = ds[0].id;
-  const wahl = ds.length ? `<label><span>Dein Deck</span><select id="spDeck">${ds.map(x => `<option value="${x.id}" ${x.id === deckId ? 'selected' : ''}>${esc(x.name)} (${spielbar(x)})</option>`).join('')}</select></label>` : '<p>Du hast noch kein Deck. Scanne zuerst eins ein.</p><button data-a="geh" data-z="scan">Deck scannen</button>';
+  const deckWahl = ds.length ? `<label><span>Dein Deck</span><select id="spDeck">${ds.map(x => `<option value="${x.id}" ${x.id === deckId ? 'selected' : ''}>${esc(x.name)} (${spielbar(x)})</option>`).join('')}</select></label>` : '<p>Du hast noch kein Deck. Scanne zuerst eins ein.</p><button data-a="geh" data-z="scan">Deck scannen</button>';
   if (P) {
     const leute = [ich.pid, ...Object.keys(P.leute)], fertig = Object.values(P.leute).some(l => l.da && l.bereit);
     return `<h1>${P.host ? 'Deine Partie' : 'Partie beitreten'}</h1><div class="feld">${P.host ? `<p class="klein" style="text-align:center;margin:0">Code für die anderen</p><div class="code">${P.code}</div><div class="reihe"><button class="haupt" data-a="teilen">Link teilen</button></div>` : `<p>Code <b>${P.code}</b></p>`}<p class="klein ${stand === 'fehler' ? 'schlecht' : ''}" style="margin:10px 0 0">${esc(stand === 'offen' ? P.host ? 'Die Partie ist offen. Lass die App geöffnet.' : 'Verbunden. Warte, bis die Partie gestartet wird.' : standText || 'Verbindung wird aufgebaut …')}</p></div>
-    <div class="feld"><h2>Am Tisch</h2>${leute.map(p => `<div class="zeile"><span class="txt">${esc(werIst(p))}${p === ich.pid ? ' (du)' : ''}</span><small>${p === ich.pid ? spielbar(deck()) ? 'bereit' : 'ohne Deck' : !P.leute[p].da ? 'getrennt' : P.leute[p].bereit ? 'bereit' : 'wählt ein Deck'}</small></div>`).join('')}</div><div class="feld">${wahl}${P.host ? `<label><span>Startleben</span><select id="spLeben">${[[20, '20, normales Duell'], [40, '40, Commander'], [30, '30']].map(([n, t]) => `<option value="${n}" ${n === P.leben ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}<div class="reihe">${P.host ? `<button class="haupt" data-a="los" ${fertig && spielbar(deck()) ? '' : 'disabled'}>Partie starten</button>` : ''}<button class="weg" data-a="verlassen">Verlassen</button></div></div>`;
+    <div class="feld"><h2>Am Tisch</h2>${leute.map(p => `<div class="zeile"><span class="txt">${esc(werIst(p))}${p === ich.pid ? ' (du)' : ''}</span><small>${p === ich.pid ? spielbar(deck()) ? 'bereit' : 'ohne Deck' : !P.leute[p].da ? 'getrennt' : P.leute[p].bereit ? 'bereit' : 'wählt ein Deck'}</small></div>`).join('')}</div><div class="feld">${deckWahl}${P.host ? `<label><span>Startleben</span><select id="spLeben">${[[20, '20, normales Duell'], [40, '40, Commander'], [30, '30']].map(([n, t]) => `<option value="${n}" ${n === P.leben ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}<div class="reihe">${P.host ? `<button class="haupt" data-a="los" ${fertig && spielbar(deck()) ? '' : 'disabled'}>Partie starten</button>` : ''}<button class="weg" data-a="verlassen">Verlassen</button></div></div>`;
   }
-  return `<h1>Spielen</h1><div class="feld"><label><span>Dein Name am Tisch</span><input id="spName" maxlength="20" autocomplete="nickname" value="${esc(ich.name)}"></label>${wahl}</div>
+  return `<h1>Spielen</h1><div class="feld"><label><span>Dein Name am Tisch</span><input id="spName" maxlength="20" autocomplete="nickname" value="${esc(ich.name)}"></label>${deckWahl}</div>
+  ${compFeld(ds)}
   <div class="feld"><h2>Mitspielen</h2><label><span>Code der Partie</span><input id="spCode" maxlength="7" autocapitalize="characters" autocomplete="off" value="${einladung()}" placeholder="z. B. K7M2QX"></label><button class="${einladung() ? 'haupt' : ''}" data-a="beitreten" style="width:100%">Beitreten</button></div>
   <div class="feld"><h2>Selbst eröffnen</h2><div class="reihe"><button class="${einladung() ? '' : 'haupt'}" data-a="eroeffnen">Partie eröffnen</button><button data-a="allein" ${ds.length ? '' : 'disabled'}>Allein ausprobieren</button></div><p class="klein" style="margin:10px 0 0">Zwei bis vier Spieler, jeder am eigenen Handy. Ihr spielt wie am echten Tisch und achtet selbst auf die Regeln.</p></div>`;
 }
-document.addEventListener('change', e => { const t = e.target; if (t.id === 'spDeck') { waehle(t.value); } if (t.id === 'spLeben') { P.leben = +t.value; lage(); sichern(); } if (t.id === 'spName') { ich.name = t.value.trim().slice(0, 20); leg('ich', ich); } });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'spDeck') { waehle(t.value); if (!P) app.zeig(); } if (t.id === 'spGegN') { wahl.n = +t.value; app.zeig(); } if (t.dataset?.geg) wahl.decks[+t.dataset.geg] = t.value; if (t.id === 'spLeben') { P.leben = +t.value; lage(); sichern(); } if (t.id === 'spName') { ich.name = t.value.trim().slice(0, 20); leg('ich', ich); } });
 const neuZeichnen = () => { if (P?.id && P.S && !$('#tisch').hidden) male(); else if (app.sichtbar() && !['spName', 'spCode', 'spDeck', 'spLeben'].includes(document.activeElement?.id)) app.zeig(); };
 
 // ---- Verbindung ----
@@ -87,9 +188,9 @@ function beginn(id, reihe, zug) {
   zeigBlatt(`<h2>Deine Starthand</h2><div class="gitter">${P.S.hand.map(c => `<div>${kbild(c.id)}</div>`).join('')}</div><div class="reihe"><button class="haupt" data-b="zu">Behalten</button><button data-b="mull">Mulligan</button></div>`, { mull: mulligan });
 }
 function mulligan() { tu('nimmt einen Mulligan.', T.mulligan); const n = P.S.mull; zeigBlatt(`<h2>Mulligan ${n}</h2><div class="gitter">${P.S.hand.map(c => `<div>${kbild(c.id)}</div>`).join('')}</div><p class="klein">Wenn du behältst, legst du ${mz(n, 'Karte', 'Karten')} unter die Bibliothek: Karte in der Hand antippen, dann „Unter die Bibliothek“.</p><div class="reihe"><button class="haupt" data-b="zu">Behalten</button><button data-b="mull">Noch ein Mulligan</button></div>`, { mull: mulligan }); }
-function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; const p = P.reihe[z.i]; notiz(`${werIst(p)} ${p === ich.pid && !ich.name ? 'bist' : 'ist'} am Zug.`); if (p === ich.pid && P.S) { T.enttappe(P.S); T.zieh(P.S); rueck = []; zeigMich(); melde('Du bist dran: enttappt und eine Karte gezogen.'); navigator.vibrate?.(60); } sichern(); }
+function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; const p = P.reihe[z.i]; notiz(`${werIst(p)} ${p === ich.pid && !ich.name ? 'bist' : 'ist'} am Zug.`); if (p === ich.pid && P.S) { T.enttappe(P.S); if (!T.zieh(P.S) && P.comp) P.S.leer = 1; rueck = []; zeigMich(); melde('Du bist dran: enttappt und eine Karte gezogen.'); navigator.vibrate?.(60); } sichern(); }
 /** eigene Aktion: merken, ausführen, allen zeigen */
-function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); zeigMich(); sichern(); male(); return r; }
+function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); zeigMich(); stand2(); sichern(); male(); return r; }
 const wie = c => c.zu ? 'eine verdeckte Karte' : c.name || K.get(c.id)?.name || 'eine Karte', OFFEN = ['bf', 'st', 'gy', 'ex', 'cz'];
 const WOHIN = { bf: 'aufs Spielfeld', st: 'auf den Stapel', hand: 'auf die Hand', gy: 'auf den Friedhof', ex: 'ins Exil', cz: 'in die Kommandozone', lib: 'auf die Bibliothek' };
 function schieb(u, zone, unten) {
@@ -102,7 +203,7 @@ function schieb(u, zone, unten) {
 }
 
 // ---- Tisch zeichnen ----
-function zeigTisch() { $('#tisch').hidden = false; male(); wachBleiben(); }
+function zeigTisch() { $('#tisch').hidden = false; if (P.comp) { pub(); weiter(); } male(); wachBleiben(); }
 const schlafen = () => { wach?.release?.(); window.KartenduellApp?.wach(false); };
 export const tischZu = () => { $('#tisch').hidden = true; schlafen(); };
 let wach; async function wachBleiben() { window.KartenduellApp?.wach(true); try { wach = await navigator.wakeLock?.request('screen'); } catch { /* nicht überall möglich */ } }
@@ -115,9 +216,9 @@ function male() {
   if (druecken) { spaeter = true; return; } const el = $('#tisch'); if (!P?.S || el.hidden) return; const S = P.S, dran = P.reihe[P.zug.i], rest = P.reihe.filter(p => p !== ich.pid);
   if (!rest.includes(gegner)) gegner = rest[0] || null; const g = gegner && P.leute[gegner], roll = new Map([...el.querySelectorAll('[data-r]')].map(x => [x.dataset.r, x.scrollLeft]));
   const stapel = [...S.st, ...rest.flatMap(p => P.leute[p]?.pub?.st || [])], mein = dran === ich.pid, fortDran = !mein && !P.leute[dran]?.da;
-  el.innerHTML = `<div class="kopf" data-r="kopf"><button data-a="spMenue" aria-label="Menü">☰</button>${rest.map(p => { const l = P.leute[p] || {}, q = l.pub; return `<button class="sp ${p === gegner ? 'an' : ''} ${p === dran ? 'dran' : ''} ${l.da ? '' : 'aus'}" data-a="${p === gegner ? 'gegInfo' : 'gegWahl'}" data-p="${p}"><span><span class="leb">${q?.leben ?? '–'}</span> ${esc(l.name || '?')}</span><small>${q ? `Hand ${q.hand} · Bib ${q.lib} · Fried ${q.gy.length}${q.gift ? ` · Gift ${q.gift}` : ''}` : 'noch nicht da'}${l.da ? '' : ' · getrennt'}</small></button>`; }).join('') || '<span class="klein">Probepartie</span>'}</div>
+  el.innerHTML = `<div class="kopf" data-r="kopf"><button data-a="spMenue" aria-label="Menü">☰</button>${rest.map(p => { const l = P.leute[p] || {}, q = l.pub; return `<button class="sp ${p === gegner ? 'an' : ''} ${p === dran ? 'dran' : ''} ${l.da && !l.aus ? '' : 'aus'}" data-a="${p === gegner ? 'gegInfo' : 'gegWahl'}" data-p="${p}"><span><span class="leb">${q?.leben ?? '–'}</span> ${esc(l.name || '?')}</span><small>${q ? `Hand ${q.hand} · Bib ${q.lib} · Fried ${q.gy.length}${q.gift ? ` · Gift ${q.gift}` : ''}` : 'noch nicht da'}${l.da ? '' : ' · getrennt'}${l.aus ? ' · ausgeschieden' : ''}</small></button>`; }).join('') || '<span class="klein">Probepartie</span>'}</div>
   <div class="brett geg">${g?.pub?.bf.length ? brett(g.pub.bf, true) : `<p class="hin">${g ? `${esc(g.name)} hat noch nichts auf dem Spielfeld.` : 'Hier liegt sonst das Feld deines Gegners.'}</p>`}</div>
-  <div class="mitte">${stapel.length ? `<div class="stapel">${stapel.map(zeichne).join('')}</div>` : ''}<button class="was" data-a="verlauf">${esc(P.log.at(-1) || '')}</button>${stand !== 'offen' && !P.allein ? '<small class="schlecht">getrennt</small>' : ''}<button class="${mein ? 'haupt' : ''}" data-a="zugEnde" ${mein || fortDran ? '' : 'disabled'}>${mein ? 'Zug beenden' : fortDran ? 'Überspringen' : `${esc(werIst(dran))} ist dran`}</button></div>
+  <div class="mitte">${stapel.length ? `<div class="stapel">${stapel.map(zeichne).join('')}</div>` : ''}<button class="was" data-a="verlauf">${esc(P.log.at(-1) || '')}</button>${stand !== 'offen' && !P.allein ? '<small class="schlecht">getrennt</small>' : ''}${P.comp?.ende ? '<button class="haupt" data-a="compNeu">Neue Partie</button>' : P.comp?.angriff ? '<button class="haupt" data-a="compBlock">Blocken</button>' : `${P.comp && mein ? '<button data-a="angreifen">Angreifen</button>' : ''}<button class="${mein ? 'haupt' : ''}" data-a="zugEnde" ${mein || fortDran ? '' : 'disabled'}>${mein ? 'Zug beenden' : fortDran ? 'Überspringen' : `${esc(werIst(dran))} ist dran`}</button>`}</div>
   <div class="brett">${S.bf.length ? brett(S.bf) : '<p class="hin">Dein Spielfeld. Tippe unten auf eine Karte, um sie auszuspielen.</p>'}</div>
   <div class="status" data-r="status"><button class="leb" data-a="leben"><span>${S.leben}</span><small>Leben</small></button><button data-a="ziehen"><span>${S.lib.length}</span><small>Ziehen</small></button><button data-a="bib" aria-label="Bibliothek"><span>⋯</span><small>Biblio.</small></button><button data-a="zoneAuf" data-z="gy"><span>${S.gy.length}</span><small>Friedhof</small></button><button data-a="zoneAuf" data-z="ex"><span>${S.ex.length}</span><small>Exil</small></button>${S.cz.length || S.steuer ? `<button data-a="zoneAuf" data-z="cz"><span>${S.cz.length}</span><small>Komm.</small></button>` : ''}<button data-a="steine"><span>＋</span><small>Token</small></button></div>
   <div class="hand" data-r="hand">${S.hand.map(zeichne).join('') || '<p class="klein" style="margin:auto">Keine Karten auf der Hand</p>'}</div>`;
@@ -135,13 +236,14 @@ const kopfKarte = c => { const k = K.get(c.id); return `<div class="gross">${c.z
 const zaehler = (n, a, w) => `<div class="zaehl"><span>${n}</span><button data-b="z" data-k="${a}" data-d="-1" aria-label="${n} weniger">−</button><b>${w || 0}</b><button data-b="z" data-k="${a}" data-d="1" aria-label="${n} mehr">+</button></div>`;
 function karteAuf(u, zurueck) {
   const c = T.karte(P.S, u), [z] = T.wo(P.S, u);
+  if (!c && P.comp) { const p = Object.keys(P.comp.bots).find(p => T.karte(P.comp.bots[p], u)); if (p) botKarte(p, u); return; }
   if (!c) { const f = Object.values(P.leute).flatMap(l => l.pub ? OFFEN.flatMap(q => l.pub[q]) : []).find(x => x.u === u); if (f) zeigBlatt(kopfKarte(f)); return; }
   const k = K.get(c.id), zauber = k && /^(Instant|Sorcery)|(Instant|Sorcery)$/.test(SF.vorn(k.typ).split(' — ')[0]), feld = z === 'bf', kn = (b, t, kl = '') => `<button data-b="${b}" class="${kl}">${t}</button>`;
   const nach = (q, unten) => () => { schliess(); schieb(u, q, unten); zurueck?.(); };
   const wahl = []; if (z !== 'bf') { if (zauber) wahl.push(kn('st', 'Ausspielen (Stapel)', 'haupt'), kn('bf', 'Aufs Spielfeld')); else wahl.push(kn('bf', z === 'hand' || z === 'cz' ? 'Ausspielen' : 'Aufs Spielfeld', 'haupt')); if (z === 'hand') wahl.push(kn('zu', 'Verdeckt ausspielen')); }
   if (z !== 'gy') wahl.push(kn('gy', z === 'st' ? 'Erledigt, auf den Friedhof' : z === 'hand' ? 'Abwerfen' : 'Friedhof', z === 'st' ? 'haupt' : '')); if (z !== 'hand') wahl.push(kn('hand', 'Auf die Hand')); if (z !== 'ex') wahl.push(kn('ex', 'Exil')); wahl.push(kn('oben', 'Auf die Bibliothek'), kn('unten', 'Unter die Bibliothek')); if (c.chef && z !== 'cz') wahl.push(kn('cz', 'Kommandozone'));
-  if (feld) { wahl.push(kn('kopie', 'Kopie als Spielstein'), kn('notiz', 'Notiz')); if (k?.rueck) wahl.push(kn('dreh', 'Umdrehen')); if (c.zu) wahl.push(kn('auf', 'Aufdecken', 'haupt')); for (const p of andere()) if (P.leute[p].da) wahl.push(`<button data-b="geben" data-p="${p}">An ${esc(P.leute[p].name)} geben</button>`); }
-  if (z === 'hand' && andere().length) wahl.push(kn('zeig', 'Den anderen zeigen'));
+  if (feld) { wahl.push(kn('kopie', 'Kopie als Spielstein'), kn('notiz', 'Notiz')); if (k?.rueck) wahl.push(kn('dreh', 'Umdrehen')); if (c.zu) wahl.push(kn('auf', 'Aufdecken', 'haupt')); if (!P.comp) for (const p of andere()) if (P.leute[p].da) wahl.push(`<button data-b="geben" data-p="${p}">An ${esc(P.leute[p].name)} geben</button>`); }
+  if (z === 'hand' && andere().length && !P.comp) wahl.push(kn('zeig', 'Den anderen zeigen'));
   zeigBlatt(kopfKarte({ ...c, zu: 0 }) + (feld ? zaehler('+1/+1-Marken', 'plus', c.m.plus) + zaehler('−1/−1-Marken', 'minus', c.m.minus) + (/Planeswalker/.test(k?.typ) ? zaehler('Loyalität', 'treue', c.m.treue) : '') + zaehler('Andere Marken', 'marke', c.m.marke) : '') + `<div class="reihe">${wahl.join('')}</div>`, {
     bf: nach('bf'), st: nach('st'), gy: nach('gy'), ex: nach('ex'), hand: nach('hand'), cz: nach('cz'), oben: nach('lib'), unten: nach('lib', true),
     zu: () => { schliess(); tu('spielt eine Karte verdeckt aus.', S => { T.bewege(S, u, 'bf').karte.zu = 1; }); }, auf: () => { schliess(); delete c.zu; tu(`deckt ${wie(c)} auf.`, () => {}); },
@@ -173,12 +275,12 @@ function leben() {
   zeigBlatt(`<h2>Leben</h2><div class="code" style="letter-spacing:0">${S.leben}</div><div class="reihe">${[-10, -5, -1, 1, 5, 10].map(d => `<button data-b="l" data-d="${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}</div>${zaehler('Giftmarken', 'gift', S.gift)}${P.leben === 40 ? andere().map(p => zaehler(`Kommandeursschaden von ${esc(werIst(p))}`, p, S.chef[p])).join('') + zaehler('Kommandeur gespielt', 'steuer', S.steuer) : ''}<div class="reihe"><button class="haupt" data-b="zu">Fertig</button></div>`, {
     l: e => { const d = +e.dataset.d; um(s => { s.leben += d; }, `hat jetzt ${S.leben + d} Leben.`); }, z: e => { const a = e.dataset.k, d = +e.dataset.d; if (a === 'gift' || a === 'steuer') um(s => { s[a] = Math.max(0, s[a] + d); }, a === 'gift' ? `hat jetzt ${Math.max(0, S.gift + d)} Giftmarken.` : ''); else um(s => { const alt = s.chef[a] || 0, neu = Math.max(0, alt + d); s.chef[a] = neu; s.leben -= neu - alt; }, `bekommt Kommandeursschaden von ${werIst(a)}: ${Math.max(0, (S.chef[a] || 0) + d)}.`); } });
 }
-function gegInfo(p) { const l = P.leute[p], q = l?.pub; if (!q) return; const teil = (n, a) => a.length ? `<h3>${n} (${a.length})</h3><div class="gitter">${a.map(c => `<button data-b="k" data-u="${esc(c.u)}">${kbild(c.id, 'small')}${esc(wie(c))}</button>`).join('')}</div>` : ''; zeigBlatt(`<h2>${esc(l.name)}</h2><p>${q.leben} Leben · ${mz(q.hand, 'Handkarte', 'Handkarten')} · ${q.lib} in der Bibliothek${q.gift ? ` · ${q.gift} Gift` : ''}${q.steuer ? ` · Kommandeur ${q.steuer}× gespielt` : ''}</p>${Object.entries(q.chef).filter(x => x[1]).map(([v, n]) => `<p>${n} Kommandeursschaden von ${esc(werIst(v))}</p>`).join('')}${teil('Kommandozone', q.cz)}${teil('Friedhof', q.gy)}${teil('Exil', q.ex)}<div class="reihe"><button data-b="zu">Schließen</button></div>`, { k: e => karteAuf(e.dataset.u) }); }
+function gegInfo(p) { const l = P.leute[p], q = l?.pub; if (!q) return; const teil = (n, a) => a.length ? `<h3>${n} (${a.length})</h3><div class="gitter">${a.map(c => `<button data-b="k" data-u="${esc(c.u)}">${kbild(c.id, 'small')}${esc(wie(c))}</button>`).join('')}</div>` : ''; zeigBlatt(`<h2>${esc(l.name)}</h2><p>${q.leben} Leben · ${mz(q.hand, 'Handkarte', 'Handkarten')} · ${q.lib} in der Bibliothek${q.gift ? ` · ${q.gift} Gift` : ''}${q.steuer ? ` · Kommandeur ${q.steuer}× gespielt` : ''}</p>${Object.entries(q.chef).filter(x => x[1]).map(([v, n]) => `<p>${n} Kommandeursschaden von ${esc(werIst(v))}</p>`).join('')}${teil('Kommandozone', q.cz)}${teil('Friedhof', q.gy)}${teil('Exil', q.ex)}${P.comp ? `${zaehler('Leben', 'leben', q.leben)}<div class="reihe"><button data-b="zieh">Zieht eine Karte</button></div>` : ''}<div class="reihe"><button data-b="zu">Schließen</button></div>`, { k: e => karteAuf(e.dataset.u), z: e => { P.comp.bots[p].leben += +e.dataset.d; notiz(`${l.name} hat jetzt ${P.comp.bots[p].leben} Leben.`); nach(); gegInfo(p); }, zieh: () => { const S = P.comp.bots[p]; if (!T.zieh(S)) S.leer = 1; notiz(`${l.name} zieht eine Karte.`); nach(); gegInfo(p); } }); }
 function menue() {
-  zeigBlatt(`<h2>Menü</h2><div class="reihe"><button data-b="undo" ${rueck.length ? '' : 'disabled'}>Letzten Schritt zurück</button><button data-b="ent">Alles enttappen</button><button data-b="w20">Würfel W20</button><button data-b="w6">Würfel W6</button><button data-b="muenze">Münze werfen</button>${andere().length ? '<button data-b="hand">Ganze Hand zeigen</button>' : ''}<button data-b="mull">Mulligan</button>${P.host || P.allein ? '<button data-b="neu">Neue Partie</button>' : ''}<button data-b="raus">Zur App zurück</button><button class="weg" data-b="ende">Partie verlassen</button></div>${P.allein ? '' : `<p class="klein" style="margin-top:12px">Code der Partie: ${P.code}</p>`}`, {
+  zeigBlatt(`<h2>Menü</h2><div class="reihe"><button data-b="undo" ${rueck.length ? '' : 'disabled'}>Letzten Schritt zurück</button><button data-b="ent">Alles enttappen</button><button data-b="w20">Würfel W20</button><button data-b="w6">Würfel W6</button><button data-b="muenze">Münze werfen</button>${andere().length && !P.comp ? '<button data-b="hand">Ganze Hand zeigen</button>' : ''}<button data-b="mull">Mulligan</button>${P.host || P.allein ? '<button data-b="neu">Neue Partie</button>' : ''}<button data-b="raus">Zur App zurück</button><button class="weg" data-b="ende">Partie verlassen</button></div>${P.allein ? '' : `<p class="klein" style="margin-top:12px">Code der Partie: ${P.code}</p>`}`, {
     undo: () => { schliess(); const a = rueck.pop(); if (a) { P.S = JSON.parse(a); sage('nimmt den letzten Schritt zurück.'); zeigMich(); sichern(); male(); } }, ent: () => { schliess(); tu('enttappt alles.', T.enttappe); }, mull: mulligan,
     w20: () => wurf(`würfelt ${T.zufall(20) + 1} (W20).`), w6: () => wurf(`würfelt ${T.zufall(6) + 1} (W6).`), muenze: () => wurf(`wirft eine Münze: ${T.zufall(2) ? 'Kopf' : 'Zahl'}.`),
-    hand: () => { schliess(); sende({ t: 'zeig', ids: P.S.hand.map(c => c.id) }); sage('zeigt die ganze Hand.'); male(); }, neu: () => zeigBlatt('<h2>Neue Partie mit denselben Leuten?</h2><p>Alle bekommen eine neue Starthand.</p><div class="reihe"><button class="haupt" data-b="ok">Neu starten</button><button data-b="zu">Abbrechen</button></div>', { ok: los }), raus: () => { schliess(); $('#tisch').hidden = true; schlafen(); app.zeig('spielen'); }, ende: verlassen });
+    hand: () => { schliess(); sende({ t: 'zeig', ids: P.S.hand.map(c => c.id) }); sage('zeigt die ganze Hand.'); male(); }, neu: () => zeigBlatt('<h2>Neue Partie mit denselben Leuten?</h2><p>Alle bekommen eine neue Starthand.</p><div class="reihe"><button class="haupt" data-b="ok">Neu starten</button><button data-b="zu">Abbrechen</button></div>', { ok: () => { if (P.comp) { schliess(); compNeu(); } else los(); } }), raus: () => { schliess(); $('#tisch').hidden = true; schlafen(); app.zeig('spielen'); }, ende: verlassen });
 }
 const wurf = t => { schliess(); sage(t); melde(P.log.at(-1)); sichern(); male(); };
 function los() { schliess(); const id = Math.random().toString(36).slice(2, 10), reihe = T.mische([ich.pid, ...Object.keys(P.leute).filter(p => P.leute[p].da && P.leute[p].bereit)]); if (!P.allein && reihe.length < 2) return melde('Es ist noch niemand bereit.'); beginn(id, reihe, { nr: 0, i: 0 }); lage(); zeigMich(); }
@@ -193,5 +295,6 @@ export const TUN = {
   los, verlassen, tischAuf: zeigTisch, spMenue: menue, leben, bib: bibliothek, steine, ziehen: () => { if (P.S.lib.length) tu('zieht eine Karte.', S => T.zieh(S)); else melde('Die Bibliothek ist leer.'); },
   zoneAuf: e => { const z = e.dataset.z; zoneBlatt(T.ZONEN[z], () => P.S[z]); }, gegWahl: e => { gegner = e.dataset.p; male(); }, gegInfo: e => gegInfo(e.dataset.p),
   verlauf: () => zeigBlatt(`<h2>Verlauf</h2><div class="verlauf">${[...P.log].reverse().map(t => `<p>${esc(t)}</p>`).join('')}</div>`),
-  zugEnde: () => { if (!P.allein && stand !== 'offen') return melde('Gerade keine Verbindung. Ich versuche es weiter.'); let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.reihe[i] !== ich.pid && !P.leute[P.reihe[i]]?.da); const z = { nr: P.zug.nr + 1, i }; if (!P.allein) sende({ t: 'zug', zug: z }); neuerZug(z); male(); },
+  compStart, compNeu, compBlock: blockBlatt, angreifen: angriffBlatt,
+  zugEnde: () => { if (P.comp) { if (dran() === ich.pid && !P.comp.ende) naechster(); return; } if (!P.allein && stand !== 'offen') return melde('Gerade keine Verbindung. Ich versuche es weiter.'); let i = P.zug.i; do i = (i + 1) % P.reihe.length; while (P.reihe[i] !== ich.pid && !P.leute[P.reihe[i]]?.da); const z = { nr: P.zug.nr + 1, i }; if (!P.allein) sende({ t: 'zug', zug: z }); neuerZug(z); male(); },
 };
