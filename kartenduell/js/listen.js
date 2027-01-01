@@ -20,6 +20,8 @@ const SPALTEN = { n: ['count', 'quantity', 'qty', 'anzahl', 'menge'], name: ['na
 const SPRACHE = { english: 'en', german: 'de', deutsch: 'de', englisch: 'en', french: 'fr', italian: 'it', spanish: 'es', portuguese: 'pt', japanese: 'ja', korean: 'ko', russian: 'ru' };
 const SPRACHE_AUS = { en: 'English', de: 'German', fr: 'French', it: 'Italian', es: 'Spanish', pt: 'Portuguese', ja: 'Japanese', ko: 'Korean', ru: 'Russian' };
 
+// Beim Kopieren gehen manchmal die Umbrüche verloren: „4 Shock (FDN) 203 12 Plains“ vor jeder neuen Anzahl trennen
+const trenne = l => /^\s*\d{1,3}\s*[x×]?\s/.test(l) ? l.split(/\s+(?=\d{1,3}\s*[x×]?\s+\p{L})/u) : [l];
 /** Datei oder eingefügter Text -> {art, zeilen:[{n,name,set,nr,sid,foil,lang,zustand,zone}], schlecht:[Text]} */
 export function listeLesen(text) {
   const roh = csvLesen(text), kopf = (roh[0] || []).map(x => x.trim().toLowerCase());
@@ -36,7 +38,7 @@ export function listeLesen(text) {
     return { art: 'csv', zeilen, schlecht };
   }
   let zone = 'main';
-  for (const l of String(text).split(/\r?\n/).map(x => x.trim())) {
+  for (const l of String(text).split(/\r?\n/).flatMap(trenne).map(x => x.trim())) {
     if (!l || l.startsWith('//') || l.startsWith('#')) continue;
     const u = l.toLowerCase().replace(/[:\s]+$/, '').replace(/\s*\(\d+\)$/, '');
     if (/^(commander|kommandeur|kommandeure|commanders)$/.test(u)) { zone = 'chef'; continue; }

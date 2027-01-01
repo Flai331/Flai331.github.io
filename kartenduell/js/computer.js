@@ -1,13 +1,14 @@
 // Computergegner ohne Oberfläche. Er liest keine Kartentexte, nur Kosten, Typ, Stärke/Widerstand und einfache Schlüsselwörter.
 // Vier Stufen (1 leicht, 2 mittel, 3 schwer, 4 Experte) unterscheiden sich nur im Spielen: keine Extrakarten, kein Blick in fremde Hände.
 import * as T from './tisch.js';
+import { tx } from './i18n.js';
 import { vorn } from './scryfall.js';
 
-export const STUFEN = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer', 4: 'Experte' };
+export const STUFEN = { 1: tx('Leicht'), 2: tx('Mittel'), 3: tx('Schwer'), 4: tx('Experte') };
 const typ = k => vorn(k?.typ);
 const istLand = k => /\bLand\b/.test(typ(k));
 const istZauber = k => /\b(Instant|Sorcery)\b/.test(typ(k));
-export const name = (c, K) => c.name || K.get(c.id)?.druck || K.get(c.id)?.name || 'eine Karte';
+export const name = (c, K) => c.name || K.get(c.id)?.druck || K.get(c.id)?.name || tx('eine Karte');
 const schluessel = k => new Set(String(k?.text || '').split('\n\n')[0].replace(k?.name ? vorn(k.name) + ': ' : '', '').split('\n').map(z => z.replace(/\([^)]*\)/g, '').trim())
   .flatMap(z => { const t = z.split(/[,;]\s*/).map(w => w.toLowerCase()); return t.every(w => w.split(' ').length <= 3) ? t : []; }));
 
@@ -69,7 +70,7 @@ export function landLegen(S, K, stufe = 2, zufall = T.zufall) {
   const da = new Set(S.bf.flatMap(c => istLand(K.get(c.id)) ? landFarben(K.get(c.id)) : [])), neues = c => landFarben(K.get(c.id)).filter(f => !da.has(f)).length;
   const l = S.hand.filter(c => istLand(K.get(c.id))), c = stufe === 1 ? l[l.length && zufall(l.length)] : l.sort((a, b) => neues(b) - neues(a))[0];
   if (!c) return null;
-  T.bewege(S, c.u, 'bf'); return { karte: c, text: `spielt ${name(c, K)}.` };
+  T.bewege(S, c.u, 'bf'); return { karte: c, text: tx('spielt {karte}.', { karte: name(c, K) }) };
 }
 const istKreatur = k => /Creature/.test(typ(k));
 const guete = (x, K) => { const w = werte({ id: x.c.id, m: {} }, K); return 10 * x.teuer + (w ? w.st + w.wd + (w.flug ? 2 : 0) + (w.todes ? 1 : 0) + (w.trampel ? 1 : 0) : 0); };
@@ -103,7 +104,7 @@ export function zaubern(S, K, stufe = 2, zufall = T.zufall) {
   if (S.cz.includes(w.c)) S.steuer++;
   const zauber = istZauber(w.k), r = T.bewege(S, w.c.u, zauber ? 'gy' : 'bf');
   if (!zauber) r.karte.neu = 1;
-  return { karte: r.karte, zauber, text: zauber ? `wirkt ${name(r.karte, K)}. Die Wirkung bitte selbst abhandeln.` : `spielt ${name(r.karte, K)}.` };
+  return { karte: r.karte, zauber, text: zauber ? tx('wirkt {karte}. Die Wirkung bitte selbst abhandeln.', { karte: name(r.karte, K) }) : tx('spielt {karte}.', { karte: name(r.karte, K) }) };
 }
 export const abwerfen = (S, K) => { let n = 0; while (S.hand.length > 7) { T.bewege(S, [...S.hand].sort((a, b) => (K.get(b.id)?.mw || 0) - (K.get(a.id)?.mw || 0))[0].u, 'gy'); n++; } return n; };
 

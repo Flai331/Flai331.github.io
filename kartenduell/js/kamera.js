@@ -1,4 +1,5 @@
 // Live-Scan: findet die Karte im Rahmen, wartet bis sie ruhig liegt, löst selbst aus und zieht sie gerade.
+import { tx } from './i18n.js';
 const W = 160, H = 224, RX = 20, RY = 28, IX = W - 2 * RX, IY = H - 2 * RY, TEILE = 4;
 
 // Mögliche Kanten je Seite: gerade Linien, an denen die meisten Punkte in dieselbe Richtung springen
@@ -35,6 +36,10 @@ export function finde(g) {
   } } }
   return { da: !!best, ecken: best };
 }
+/** Anteil ausgebrannter Bildpunkte (Spiegelung durch Lampe oder Hülle), 0 bis 1 */
+export function spiegelung(rgba) { let n = 0; for (let i = 0; i < rgba.length; i += 4) if (rgba[i] > 244 && rgba[i + 1] > 244 && rgba[i + 2] > 244) n++; return n / (rgba.length / 4); }
+/** scharf ist gut, Spiegelung zieht stark ab */
+export const guete = (schaerfe, spiegel) => schaerfe * (1 - Math.min(.9, spiegel * 6));
 const unruhe = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 function gleich(a, b) {
   let best = -1;
@@ -45,11 +50,11 @@ function gleich(a, b) {
   }
   return best;
 }
-const grund = e => e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? 'Hier wurde keine Kamera gefunden.' : e?.name === 'NotReadableError' ? 'Die Kamera wird gerade von einer anderen App benutzt.' : 'Die Kamera ist nicht freigegeben. Erlaube sie im Browser für diese Seite und versuche es noch einmal.';
+const grund = e => e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? tx('Hier wurde keine Kamera gefunden.') : e?.name === 'NotReadableError' ? tx('Die Kamera wird gerade von einer anderen App benutzt.') : tx('Die Kamera ist nicht freigegeben. Erlaube sie im Browser für diese Seite und versuche es noch einmal.');
 
 /** startet die Kamera in `el` (mit video und .rahmen). an.bild(canvas), an.sagt(text). -> {stopp, jetzt, nochmal} oder wirft mit Text */
 export async function starte(el, an) {
-  if (!navigator.mediaDevices?.getUserMedia) throw Error('Dieser Browser gibt die Kamera nicht frei. Öffne die App in Chrome oder Safari über die https-Adresse.');
+  if (!navigator.mediaDevices?.getUserMedia) throw Error(tx('Dieser Browser gibt die Kamera nicht frei. Öffne die App in Chrome oder Safari über die https-Adresse.'));
   let strom;
   try { strom = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch (e) { throw Error(grund(e)); }
   const video = el.querySelector('video'), rahmen = el.querySelector('.rahmen'); let laeuft = true, uhr = 0;
@@ -69,29 +74,32 @@ export async function starte(el, an) {
     const mx = (a[0] + b[0] + d[0] + e[0]) / 4 - ux * B / 2 - vx * T / 2, my = (a[1] + b[1] + d[1] + e[1]) / 4 - uy * B / 2 - vy * T / 2, D = ux * vy - vx * uy;
     x.imageSmoothingQuality = 'high'; x.setTransform(vy / D, -uy / D, -vx / D, ux / D, (vx * my - vy * mx) / D, (uy * mx - ux * my) / D); x.drawImage(video, 0, 0); x.resetTransform();
     const p = x.getImageData(60, 50, 700, 90).data; let s = 0; for (let i = 4; i < p.length; i += 4) { const v = p[i + 1] - p[i - 3]; s += v * v; }
-    return { k, s };
+    kx.drawImage(k, 0, 0, klein.width, klein.height);
+    return { k, s: guete(s, spiegelung(kx.getImageData(0, 0, klein.width, klein.height).data)) };
   };
+  const klein = document.createElement('canvas'); klein.width = 90; klein.height = 126; const kx = klein.getContext('2d', { willReadFrequently: true });
   const IDEAL = [[RX, RY], [W - RX, RY], [W - RX, H - RY], [RX, H - RY]], pause = ms => new Promise(r => setTimeout(r, ms));
   let vor = null, ruhig = 0, letztes = null, nimmt = false, seit = performance.now(), fehlt = 0;
   async function nimm(g, e) {
     if (nimmt || !video.videoWidth) return; nimmt = true;
+    // mehrere Bilder kurz nacheinander, das schärfste mit der wenigsten Spiegelung gewinnt
     let b = zug(e);
-    for (let i = 0; i < 2; i++) { await pause(110); if (!laeuft) return; const f = finde(mess()), n = zug(f.da ? f.ecken : e); if (n.s > b.s) b = n; }
+    for (let i = 0; i < 4; i++) { await pause(90); if (!laeuft) return; const f = finde(mess()), n = zug(f.da ? f.ecken : e); if (n.s > b.s) b = n; }
     letztes = g; seit = performance.now(); navigator.vibrate?.(40); rahmen.classList.add('blitz'); setTimeout(() => rahmen.classList.remove('blitz'), 350);
-    an.sagt('Aufgenommen. Leg die nächste Karte hin.'); nimmt = false; an.bild(b.k);
+    an.sagt(tx('Aufgenommen. Leg die nächste Karte hin.')); nimmt = false; an.bild(b.k);
   }
   (function takt() {
     if (!laeuft) return; uhr = setTimeout(takt, 120); if (nimmt || !video.videoWidth || document.hidden) return;
     const g = mess(), { da, ecken } = finde(g), still = vor && unruhe(g, vor) < 12, t = performance.now(); vor = g; ruhig = da && still ? ruhig + 1 : 0; rahmen.classList.toggle('passt', da);
     if (t - seit < 900) return;
-    if (!da) { if (++fehlt > 4) an.sagt(t - seit > 9000 ? 'Klappt es nicht? Nimm einen einfarbigen Untergrund oder tippe auf „Auslösen“.' : 'Leg eine Karte in den Rahmen.'); return; }
+    if (!da) { if (++fehlt > 4) an.sagt(t - seit > 9000 ? tx('Klappt es nicht? Nimm einen einfarbigen Untergrund oder tippe auf „Auslösen“.') : tx('Leg eine Karte in den Rahmen.')); return; }
     fehlt = 0;
-    if (!still) return an.sagt('Kurz ruhig halten.');
-    if (ruhig < 3) return;
-    if (letztes && gleich(letztes, g) > .8) return an.sagt('Diese Karte ist drin. Leg die nächste hin oder tippe auf „Noch eine“.');
-    ruhig = 0; nimm(g, ecken);
+    if (!still) return an.sagt(tx('Karte erkannt. Kurz ruhig halten.'), true);
+    if (ruhig < 3) return an.sagt(tx('Karte erkannt.'), true);
+    if (letztes && gleich(letztes, g) > .8) return an.sagt(tx('Diese Karte ist drin. Leg die nächste hin oder tippe auf „Noch eine“.'), true);
+    ruhig = 0; an.sagt(tx('Karte erkannt.'), true); nimm(g, ecken);
   })();
-  an.sagt('Leg eine Karte in den Rahmen.');
+  an.sagt(tx('Leg eine Karte in den Rahmen.'));
   return {
     stopp() { laeuft = false; clearTimeout(uhr); strom.getTracks().forEach(t => t.stop()); video.srcObject = null; },
     jetzt() { if (!video.videoWidth) return; const g = mess(), f = finde(g); nimm(g, f.da ? f.ecken : IDEAL); },

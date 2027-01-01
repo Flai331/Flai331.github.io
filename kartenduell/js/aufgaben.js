@@ -1,7 +1,8 @@
 // Deck-Aufgaben grob aus Kartentyp und englischem Kartentext schätzen. Ohne Oberfläche.
 import { vorn } from './scryfall.js';
+import { tx } from './i18n.js';
 
-export const AUFGABEN = [['land', 'Länder', '35–38', 35], ['ramp', 'Ramp', 'etwa 10', 8], ['ziehen', 'Kartenziehen', 'etwa 10', 8], ['removal', 'Removal', '8–12', 8]];
+export const AUFGABEN = [['land', tx('Länder'), '35–38', 35], ['ramp', tx('Ramp'), tx('etwa 10'), 8], ['ziehen', tx('Kartenziehen'), tx('etwa 10'), 8], ['removal', tx('Removal'), '8–12', 8]];
 const RAMP = [/\badds? (\{[WUBRGCX0-9]|(one|two|three|four|five|x|that much)( additional)? mana|an amount of)/i, /search your library for [^.]*\b(land|forest|plains|island|swamp|mountain)\b[^.]*\.?[^.]*onto the battlefield/i,
   /\bcreates? [^.]*\btreasure tokens?/i, /play (an|one|two) additional lands?/i, /put [^.]*\bland cards? [^.]*onto the battlefield/i];
 const ZIEHEN = [/\bdraws? (a|an additional|two|three|four|five|six|seven|x|that many|\d+) (additional )?cards?/i, /\bdraws? cards equal/i];

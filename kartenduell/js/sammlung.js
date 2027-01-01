@@ -1,6 +1,7 @@
 // Sammlung: Zustand, Suche, Filter und Sortierung. Ohne Oberfläche.
 // Exemplar = {id, n, foil, lang, zustand, notiz?, proxy?, fach?}
 import { vorn } from './scryfall.js';
+import { tx } from './i18n.js';
 
 export const ZUSTAENDE = ['Mint', 'Near Mint', 'Excellent', 'Good', 'Light Played', 'Played', 'Poor'];
 const FREMD = { m: 'Mint', nm: 'Near Mint', ex: 'Excellent', gd: 'Good', lp: 'Light Played', pl: 'Played', po: 'Poor',
@@ -9,8 +10,8 @@ export const zustandNorm = z => { const s = String(z || '').trim().toLowerCase()
 /** zwei Einträge, die sich nur in der Anzahl unterscheiden */
 export const gleich = (a, b) => a.id === b.id && !!a.foil === !!b.foil && !!a.proxy === !!b.proxy && ['zone', 'lang', 'zustand', 'notiz', 'fach'].every(f => (a[f] || '') === (b[f] || ''));
 
-export const FARBEN = [['W', 'Weiß'], ['U', 'Blau'], ['B', 'Schwarz'], ['R', 'Rot'], ['G', 'Grün']];
-export const TYPEN = [['Creature', 'Kreatur'], ['Land', 'Land'], ['Planeswalker', 'Planeswalker'], ['Artifact', 'Artefakt'], ['Enchantment', 'Verzauberung'], ['Instant', 'Spontanzauber'], ['Sorcery', 'Hexerei'], ['Battle', 'Schlacht']];
+export const FARBEN = [['W', tx('Weiß')], ['U', tx('Blau')], ['B', tx('Schwarz')], ['R', tx('Rot')], ['G', tx('Grün')]];
+export const TYPEN = [['Creature', tx('Kreatur')], ['Land', tx('Land')], ['Planeswalker', tx('Planeswalker')], ['Artifact', tx('Artefakt')], ['Enchantment', tx('Verzauberung')], ['Instant', tx('Spontanzauber')], ['Sorcery', tx('Hexerei')], ['Battle', tx('Schlacht')]];
 export const leererFilter = () => ({ farben: [], passt: [], typen: [], sets: [], foil: [], zustand: [] });
 export const anzahlFilter = f => Object.keys(leererFilter()).reduce((a, g) => a + (f?.[g]?.length || 0), 0);
 /** innerhalb einer Gruppe ODER, zwischen den Gruppen UND */
@@ -24,7 +25,7 @@ export function passt(x, k, f) {
 }
 export const sucht = (x, k, text) => { const s = text.trim().toLowerCase(); return !s || [k?.name, k?.druck, k?.typ, k?.set, k?.setName, x.notiz].some(t => t?.toLowerCase().includes(s)); };
 
-export const SORTEN = { name: 'Nach Name', preis: 'Teuerste zuerst', neu: 'Neueste zuerst', farbe: 'Nach Farbe', anzahl: 'Nach Anzahl', set: 'Nach Set und Nummer', fach: 'Nach Fach' };
+export const SORTEN = { name: tx('Nach Name'), preis: tx('Teuerste zuerst'), neu: tx('Neueste zuerst'), farbe: tx('Nach Farbe'), anzahl: tx('Nach Anzahl'), set: tx('Nach Set und Nummer'), fach: tx('Nach Fach') };
 const farbRang = k => { const f = k?.farben || []; return !k ? 8 : f.length > 1 ? 5 : f.length ? 'WUBRG'.indexOf(f[0]) : 6; };
 /** preis(x) -> Euro oder null */
 export function sortiere(l, sorte, karten, preis) {

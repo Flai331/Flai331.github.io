@@ -1,10 +1,11 @@
 // Spieltisch ohne Oberfläche. Jeder Spieler verwaltet nur seine eigene Seite und zeigt den anderen nur, was offen liegt.
 import { UUID } from './scryfall.js';
+import { tx } from './i18n.js';
 
 const wuerfel = n => { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= Math.floor(2 ** 32 / n) * n); return a[0] % n; };
 export const zufall = wuerfel;
 export function mische(a) { for (let i = a.length - 1; i > 0; i--) { const j = wuerfel(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-export const ZONEN = { lib: 'Bibliothek', hand: 'Hand', bf: 'Spielfeld', st: 'Stapel', gy: 'Friedhof', ex: 'Exil', cz: 'Kommandozone' };
+export const ZONEN = { lib: tx('Bibliothek'), hand: tx('Hand'), bf: tx('Spielfeld'), st: tx('Stapel'), gy: tx('Friedhof'), ex: tx('Exil'), cz: tx('Kommandozone') };
 
 /** deck: [{id, n, foil, zone}] */
 export function neu(pid, deck, leben) {

@@ -1,6 +1,7 @@
 // Texterkennung am Gerät (Tesseract). Liest Titelzeile und Fußzeile einer geradegezogenen Karte.
 import { Namen, sicher } from './namen.js';
 import * as S from './scryfall.js';
+import * as H from './bildhash.js';
 
 let arbeiter, namen, kette = Promise.resolve();
 export const holeNamen = () => namen ??= S.namensliste().then(l => new Namen(l)).catch(e => { namen = null; throw e; });
@@ -48,21 +49,42 @@ async function druck(name, f, lieblingsSet) {
   return { karte: k, genau: false };
 }
 
+// ---- Bildvergleich, wenn das Paket da ist (pack/bilder.json, erzeugt von tools/bildpaket.mjs) ----
+let paket;
+export const bildpaket = () => paket ??= fetch(new URL('../pack/bilder.json', import.meta.url)).then(r => r.ok ? r.json() : null).then(p => { const l = H.packe(p); return l.length ? l : null; }).catch(() => { paket = null; return null; });
+async function vergleiche(karte) {
+  const liste = await bildpaket(); if (!liste) return null;
+  const c = document.createElement('canvas'); c.width = 225; c.height = 314; const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high'; g.drawImage(karte, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  return H.suche(liste, H.VERSATZ.map(a => H.bildHash(d, c.width, c.height, a)));
+}
+/** Karte zum Bildtreffer; der genaue Druck bleibt zu prüfen */
+const vomBild = async b => (await S.sammelAbruf([{ id: b.id }]))[0] || S.nachName(b.name);
+
 /** geradegezogene Karte -> {karte|null, genau, vorschlaege, gelesen} */
 export function erkenne(bild, lieblingsSet) {
   const lauf = kette.then(async () => {
-    const N = await holeNamen(); let best = [], gelesen = '';
-    // Falls nicht der Kartenrand, sondern der innere Rahmen gefunden wurde, sitzt der Titel höher
-    for (const [x, y, w, h] of [[.055, .042, .78, .062], [.055, .03, .78, .085], [.02, .004, .82, .062], [.055, .055, .78, .062], [.065, .05, .45, .05]]) {
-      const t = (await text(streifen(bild, x, y, w, h, 64), '7', TITEL)).replace(/\s+/g, ' '), f = N.finde(t);
-      if (f.length && (!best.length || f[0].wert > best[0].wert)) { best = f; gelesen = t; }
-      if (sicher(best) && best[0].wert > .86) break;
-    }
-    const vorschlaege = best.filter(b => b.wert > .4).map(b => b.name);
-    if (!sicher(best)) return { karte: null, genau: false, vorschlaege, gelesen };
-    const f = fuss(await text(streifen(bild, .03, .925, .4, .055, 130), '6', FUSS));
-    return { ...await druck(best[0].name, f, lieblingsSet), vorschlaege, gelesen, fuss: f };
+    const treffer = await vergleiche(bild).catch(() => null);
+    try {
+      const r = await ausText(bild, lieblingsSet);
+      if (r.karte || !treffer) return r;
+      return { ...r, karte: await vomBild(treffer), vorschlaege: [...new Set([treffer.name, ...r.vorschlaege])] };
+    } catch (e) { if (!treffer) throw e; return { karte: await vomBild(treffer), genau: false, vorschlaege: [treffer.name], gelesen: '' }; }
   });
   kette = lauf.catch(() => {});
   return lauf;
+}
+async function ausText(bild, lieblingsSet) {
+  const N = await holeNamen(); let best = [], gelesen = '';
+  // Falls nicht der Kartenrand, sondern der innere Rahmen gefunden wurde, sitzt der Titel höher
+  for (const [x, y, w, h] of [[.055, .042, .78, .062], [.055, .03, .78, .085], [.02, .004, .82, .062], [.055, .055, .78, .062], [.065, .05, .45, .05]]) {
+    const t = (await text(streifen(bild, x, y, w, h, 64), '7', TITEL)).replace(/\s+/g, ' '), f = N.finde(t);
+    if (f.length && (!best.length || f[0].wert > best[0].wert)) { best = f; gelesen = t; }
+    if (sicher(best) && best[0].wert > .86) break;
+  }
+  const vorschlaege = best.filter(b => b.wert > .4).map(b => b.name);
+  if (!sicher(best)) return { karte: null, genau: false, vorschlaege, gelesen };
+  const f = fuss(await text(streifen(bild, .03, .925, .4, .055, 130), '6', FUSS));
+  return { ...await druck(best[0].name, f, lieblingsSet), vorschlaege, gelesen, fuss: f };
 }

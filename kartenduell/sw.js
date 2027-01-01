@@ -1,9 +1,13 @@
-// Eigene Dateien: erst Netz, sonst Speicher. Die großen Dateien in lib/ ändern sich nicht und kommen aus dem Speicher.
-const V = 'kartenduell-1';
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('kartenduell-') && k !== V).map(k => caches.delete(k)))).then(() => clients.claim())));
+// Eigene Dateien: erst Netz, sonst Speicher. Die App selbst liegt ab der Installation bereit.
+// Die großen Dateien in lib/ ändern sich nicht, kommen aus dem Speicher und werden vom Offline-Paket mitgeladen.
+const V = 'kartenduell-2.0', LIB = 'kartenduell-lib';
+const DATEIEN = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'symbol.svg', 'symbol-192.png', 'symbol-512.png',
+  ...['ansicht', 'app', 'aufgaben', 'bedarf', 'bilanz', 'bildhash', 'compdecks', 'computer', 'effekte', 'en', 'faecher', 'i18n', 'jsonstrom', 'kamera', 'leben', 'lesen', 'listen', 'namen', 'netz', 'offline', 'regeln', 'sammlung', 'scryfall', 'sicherung', 'speicher', 'spiel', 'tisch', 'ui', 'update', 'zaehler'].map(n => `js/${n}.js`)];
+self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('kartenduell-') && k !== V && k !== LIB).map(k => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
-  const netz = () => fetch(e.request).then(r => { if (r.ok) { const k = r.clone(); e.waitUntil(caches.open(V).then(c => c.put(e.request, k))); } return r; });
-  e.respondWith(u.pathname.includes('/lib/') ? caches.match(e.request).then(r => r || netz()) : netz().catch(() => caches.match(e.request, { ignoreSearch: true })));
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope) || u.pathname.endsWith('/version.json')) return;   // Version immer frisch
+  const lib = u.pathname.includes('/lib/');
+  const netz = () => fetch(e.request, lib ? {} : { cache: 'no-cache' }).then(r => { if (r.ok) { const k = r.clone(); e.waitUntil(caches.open(lib ? LIB : V).then(c => c.put(e.request, k))); } return r; });
+  e.respondWith(lib ? caches.match(e.request).then(r => r || netz()) : netz().catch(() => caches.match(e.request, { ignoreSearch: true })));
 });

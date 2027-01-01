@@ -2,19 +2,23 @@
 // cfg = {system, proFach, ordner, bulk, ordnerAb, behalten: [Kartenname]}; preis(x) -> Euro oder null
 import { vorn } from './scryfall.js';
 import { istBasis } from './regeln.js';
-import { FARBEN, gleich } from './sammlung.js';
+import { gleich } from './sammlung.js';
+import { tx } from './i18n.js';
 import { aufgaben } from './aufgaben.js';
 
-export const SYSTEME = { farbe: 'Nach Farbe', typ: 'Nach Kartentyp', aufgabe: 'Nach Aufgabe' };
+export const SYSTEME = { farbe: tx('Nach Farbe'), typ: tx('Nach Kartentyp'), aufgabe: tx('Nach Aufgabe') };
 export const BULK_UNTER = 0.2, SELTEN_AB = 10000;
 export const standard = () => ({ system: 'farbe', proFach: 100, ordner: true, bulk: true, ordnerAb: 3, behalten: [] });
 const TYPFACH = [['Creature', 'Kreaturen'], ['Planeswalker', 'Planeswalker'], ['Land', 'Länder'], ['Artifact', 'Artefakte'], ['Enchantment', 'Verzauberungen'], ['Instant', 'Spontanzauber'], ['Sorcery', 'Hexereien']];
+// Fachnamen bleiben in den Daten deutsch (sie stehen an den Karten); nur die Anzeige wird übersetzt
+const ANZEIGE = { Kreaturen: tx('Kreaturen'), Planeswalker: tx('Planeswalker'), 'Länder': tx('Länder'), Artefakte: tx('Artefakte'), Verzauberungen: tx('Verzauberungen'), Spontanzauber: tx('Spontanzauber'), Hexereien: tx('Hexereien'), Andere: tx('Andere'), Ramp: tx('Ramp'), Kartenziehen: tx('Kartenziehen'), Removal: tx('Removal'), Sonstige: tx('Sonstige'), Mehrfarbig: tx('Mehrfarbig'), Farblos: tx('Farblos'), 'Weiß': tx('Weiß'), Blau: tx('Blau'), Schwarz: tx('Schwarz'), Rot: tx('Rot'), 'Grün': tx('Grün'), Ordner: tx('Ordner'), Bulk: tx('Bulk') };
+export const fachText = fach => String(fach || '').replace(/^(.+?)( \d+)?$/, (_, g, n) => (ANZEIGE[g] || g) + (n || ''));
 export function gruppe(k, system) {
   const typ = vorn(k.typ);
   if (system === 'typ') return TYPFACH.find(t => typ.includes(t[0]))?.[1] || 'Andere';
   if (system === 'aufgabe') { const a = aufgaben(k); return a.has('land') ? 'Länder' : a.has('ramp') ? 'Ramp' : a.has('ziehen') ? 'Kartenziehen' : a.has('removal') ? 'Removal' : 'Sonstige'; }
   if (/\bLand\b/.test(typ)) return 'Länder';
-  return k.farben.length > 1 ? 'Mehrfarbig' : FARBEN.find(f => f[0] === k.farben[0])?.[1] || 'Farblos';
+  return k.farben.length > 1 ? 'Mehrfarbig' : FARBFACH[k.farben[0]] || 'Farblos';
 }
 export const ohneNummer = fach => String(fach || '').replace(/ \d+$/, '');
 /** 'Ordner', 'Bulk' oder '' */
@@ -35,6 +39,7 @@ function fuelle(belegt, g, n, proFach) {
   }
   return teile;
 }
+const FARBFACH = { W: 'Weiß', U: 'Blau', B: 'Schwarz', R: 'Rot', G: 'Grün' };
 const OHNE_GRENZE = ['Ordner', 'Bulk'];
 /** noch nicht einsortierte Exemplare -> [{i, fach, n, vorschlag}] */
 export function plane(sammlung, karten, cfg, preis) {

@@ -6,13 +6,14 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="symbol.svg"><link rel="apple-touch-icon" href="symbol-192.png"><link rel="stylesheet" href="style.css">
 </head><body>
 <main id="seite"></main>
-<nav id="leiste"><button data-s="scan"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8v6H8z"/></svg>Scannen</button><button data-s="sammlung"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM14 5l6 1.5-3 13-5-1.2"/></svg>Sammlung</button><button data-s="decks"><svg viewBox="0 0 24 24"><path d="M7 7h12v13H7zM5 17V4h11"/></svg>Decks</button><button data-s="spielen"><svg viewBox="0 0 24 24"><path d="M5 4l11 11M19 4L8 15M4 15l5 5M20 15l-5 5M6 18l-2 2M18 18l2 2"/></svg>Spielen</button><button data-s="hilfe"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17.5v.5"/><circle cx="12" cy="12" r="9"/></svg>Hilfe</button></nav>
-<section id="kamera" hidden><video playsinline muted autoplay></video><div class="rahmen"></div><header><button data-a="kamZu">Zurück</button><b id="kamZahl"></b></header><footer><p id="kamSagt" aria-live="polite"></p><div id="kamLetzte"></div><div class="reihe"><button data-a="kamJetzt">Auslösen</button><button class="haupt" data-a="kamZu">Fertig</button></div></footer></section>
+<nav id="leiste"><button data-s="scan"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8v6H8z"/></svg><span data-tx="Scannen">Scannen</span></button><button data-s="sammlung"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM14 5l6 1.5-3 13-5-1.2"/></svg><span data-tx="Sammlung">Sammlung</span></button><button data-s="decks"><svg viewBox="0 0 24 24"><path d="M7 7h12v13H7zM5 17V4h11"/></svg><span data-tx="Decks">Decks</span></button><button data-s="spielen"><svg viewBox="0 0 24 24"><path d="M5 4l11 11M19 4L8 15M4 15l5 5M20 15l-5 5M6 18l-2 2M18 18l2 2"/></svg><span data-tx="Spielen">Spielen</span></button><button data-s="hilfe"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span data-tx="Hilfe">Hilfe</span></button></nav>
+<section id="kamera" hidden><video playsinline muted autoplay></video><div class="rahmen"></div><header><button data-a="kamZu" data-tx="Zurück">Zurück</button><b id="kamZahl"></b></header><footer><p id="kamSagt" aria-live="polite"></p><div id="kamLetzte"></div><div class="reihe"><button data-a="kamJetzt" data-tx="Auslösen">Auslösen</button><button class="haupt" data-a="kamZu" data-tx="Fertig">Fertig</button></div></footer></section>
 <section id="tisch" hidden></section>
+<section id="zaehler" hidden></section>
 <dialog id="blatt"><div id="blattInhalt" tabindex="-1" autofocus></div></dialog>
 <p id="meldung" role="status" hidden></p>
 <input type="file" id="sicherung" accept=".json,application/json" hidden>
 <input type="file" id="datei" accept=".csv,.txt,text/csv,text/plain,text/comma-separated-values" hidden>
-<noscript>Diese App braucht JavaScript.</noscript>
+<noscript>Diese App braucht JavaScript. / This app needs JavaScript.</noscript>
 <script type="module" src="js/app.js"></script>
 </body></html>

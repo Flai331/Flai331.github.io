@@ -1,5 +1,7 @@
 // Kartendaten, Bilder und Preise von Scryfall. Höchstens zwei Anfragen pro Sekunde, wie Scryfall es verlangt.
 import { hol, leg } from './speicher.js';
+import * as O from './offline.js';
+import { tx, ORT } from './i18n.js';
 
 const API = 'https://api.scryfall.com';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -18,10 +20,10 @@ function frag(pfad, post) {
       let r;
       try {
         r = await fetch(API + pfad, post ? { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(post) } : { headers: { Accept: 'application/json' } });
-      } catch { throw Error('Scryfall ist nicht erreichbar. Prüfe deine Internetverbindung.'); }
+      } catch { throw Error(tx('Scryfall ist nicht erreichbar. Prüfe deine Internetverbindung.')); }
       if (r.status === 404) return null;
       if (r.status === 429 && versuch < 2) { await warte(31000); continue; }
-      if (!r.ok) throw Error(`Scryfall antwortet gerade nicht richtig (Fehler ${r.status}).`);
+      if (!r.ok) throw Error(tx('Scryfall antwortet gerade nicht richtig (Fehler {n}).', { n: r.status }));
       return r.json();
     }
   });
@@ -50,16 +52,30 @@ export function merke(c) { const k = schlank(c); karten.set(k.id, k); merken(); 
 
 export const bild = (id, gross = 'normal', seite = 'front') => UUID.test(id) ? `https://cards.scryfall.io/${gross}/${seite}/${id[0]}/${id[1]}/${id}.jpg` : '';
 
-/** viele Karten auf einmal (75 je Anfrage) */
-export async function sammelAbruf(ids, fortschritt) {
-  const da = [];
-  for (let i = 0; i < ids.length; i += 75) {
-    const r = await frag('/cards/collection', { identifiers: ids.slice(i, i + 75) });
-    da.push(...(r?.data || []).map(merke));
-    fortschritt?.(Math.min(i + 75, ids.length), ids.length);
-  }
-  return da;
+/** erst Scryfall; ohne Netz antwortet das Offline-Paket, falls geladen */
+async function oder(online, ohne) {
+  const paket = await O.da().catch(() => false);
+  if (paket && globalThis.navigator?.onLine === false) return ohne();
+  try { return await online(); } catch (e) { if (!paket) throw e; return ohne(); }
 }
+/** aus dem Paket: neuere Daten nicht überschreiben */
+function ausPaket(k) { if (!k) return null; const alt = karten.get(k.id); if (alt && alt.stand >= k.stand) return alt; karten.set(k.id, k); merken(); return k; }
+
+/** viele Karten auf einmal (75 je Anfrage); nurNetz: nichts aus dem Offline-Paket */
+export async function sammelAbruf(ids, fortschritt, nurNetz) {
+  const online = async () => {
+    const da = [];
+    for (let i = 0; i < ids.length; i += 75) {
+      const r = await frag('/cards/collection', { identifiers: ids.slice(i, i + 75) });
+      da.push(...(r?.data || []).map(merke));
+      fortschritt?.(Math.min(i + 75, ids.length), ids.length);
+    }
+    return da;
+  };
+  return nurNetz ? online() : oder(online, async () => (await O.sammel(ids)).map(ausPaket));
+}
+// Scryfall nennt die Datei jsonl_download_uri (eine Karte je Zeile) und nur die gepackte Größe compressed_size
+export const bulkInfo = async () => ((await frag('/bulk-data'))?.data || []).map(x => ({ ...x, download_uri: x.jsonl_download_uri || x.download_uri, size: x.size || x.compressed_size || 0 }));
 /** Karten, deren id bekannt ist, nachladen, wenn sie fehlen */
 export async function sorgeFuer(ids) {
   const fehlt = [...new Set(ids)].filter(i => UUID.test(i) && !karten.has(i));
@@ -82,6 +98,9 @@ export async function nachNummer(set, nr, name) {
 /** deutscher oder ungefährer Name: erst Scryfalls unscharfe Suche, dann gedruckte Namen in allen Sprachen */
 export async function unscharf(text) {
   const t = text.trim(); if (t.length < 3) return null;
+  return oder(() => unscharfNetz(t), async () => ausPaket(await O.unscharf(t)));
+}
+async function unscharfNetz(t) {
   const c = await frag('/cards/named?fuzzy=' + encodeURIComponent(t));
   if (c) return merke(c);
   const wort = t.replace(/["\\]/g, ' ');
@@ -89,18 +108,18 @@ export async function unscharf(text) {
   return r?.data?.[0] ? merke(r.data[0]) : null;
 }
 /** alle Drucke einer Karte, neueste zuerst */
-export async function drucke(name, set) {
+export const drucke = (name, set) => oder(async () => {
   const r = await frag('/cards/search?unique=prints&order=released&q=' + encodeURIComponent(`!"${vorn(name).replace(/"/g, '')}" game:paper` + (set ? ` set:${set}` : '')));
   return (r?.data || []).map(merke);
-}
+}, async () => (await O.drucke(name, set)).map(ausPaket));
 export async function ersatzSuche(q, ohne) {
   const r = await frag('/cards/search?unique=cards&order=edhrec&q=' + encodeURIComponent(q));
   return (r?.data || []).filter(c => !ohne.has(c.name)).slice(0, 24).map(merke);
 }
-export async function sucheMarken(text) {
+export const sucheMarken = text => oder(async () => {
   const r = await frag('/cards/search?unique=cards&q=' + encodeURIComponent(`t:token ${text.replace(/[":()]/g, ' ')}`));
   return (r?.data || []).slice(0, 24).map(merke);
-}
+}, async () => (await O.marken(text)).map(ausPaket));
 
 /** Liste aus einer Datei ({name,set,nr,sid}) auf Karten abbilden. Reihenfolge: Scryfall-id, Set und Nummer, Name */
 export async function gleicheAb(zeilen, fortschritt) {
@@ -132,7 +151,7 @@ export async function gleicheAb(zeilen, fortschritt) {
 
 // ---- Preise (Euro, von Cardmarket über Scryfall) ----
 export const preis = (id, foil) => { const k = karten.get(id); return !k ? null : foil ? k.eurFoil ?? k.eur : k.eur ?? k.eurFoil; };
-export const euro = v => v == null ? '–' : v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+export const euro = v => v == null ? '–' : v.toLocaleString(ORT, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 /** Summe einer Liste [{id, foil, n}]; Proxys zählen nicht */
 export function wert(liste) {
   let summe = 0, ohne = 0;
@@ -140,15 +159,16 @@ export function wert(liste) {
   return { summe, ohne };
 }
 export const alt = liste => [...new Set(liste.map(x => x.id))].filter(i => !karten.has(i) || Date.now() - karten.get(i).stand > TAG);
-export const frischePreise = (liste, f) => sammelAbruf(alt(liste).map(id => ({ id })), f);
+export const frischePreise = (liste, f) => sammelAbruf(alt(liste).map(id => ({ id })), f, true);
 
 /** alle englischen Kartennamen, einmal pro Woche neu */
 export async function namensliste() {
   const g = await hol('namen');
   if (g && Date.now() - g.t < 7 * TAG) return g.l;
-  try {
+  const paket = await O.da().catch(() => false);
+  if (!paket || globalThis.navigator?.onLine !== false) try {
     const l = (await frag('/catalog/card-names'))?.data;
     if (l?.length) { await leg('namen', { t: Date.now(), l }); return l; }
-  } catch (e) { if (!g) throw e; }
-  return g?.l || [];
+  } catch (e) { if (!g && !paket) throw e; }
+  return g?.l || O.namen();
 }
