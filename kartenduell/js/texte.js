@@ -241,7 +241,7 @@ export function lies(k) {
   return f;
 }
 function zerlege(k) {
-  const f = { kw: new Set(), schutz: [], ward: '', spruch: [], ausloeser: [], aktiv: [], statisch: [], offen: [], mana: null, equip: '', verzaubert: false, getappt: false, unkonterbar: false, marken: 0, rabatt: [], zauberRabatt: [], offspring: '', cycling: '', maxBlocker: 0, nichtBlock: false, landwandel: '', erkannt: 0 };
+  const f = { kw: new Set(), schutz: [], ward: '', spruch: [], ausloeser: [], aktiv: [], statisch: [], offen: [], mana: null, equip: '', verzaubert: false, getappt: false, unkonterbar: false, marken: 0, rabatt: [], zauberRabatt: [], extraLand: 0, offspring: '', cycling: '', maxBlocker: 0, nichtBlock: false, landwandel: '', erkannt: 0 };
   const name = vorn(k.name), typ = vorn(k.typ).toLowerCase(), spruch = /\b(instant|sorcery)\b/.test(typ);
   let text = String(k.text || ''), rest = [];
   if (String(k.name || '').includes(' // ') && text.startsWith(name + ': ')) { const [a, ...b] = text.split('\n\n'); text = a.slice(name.length + 2); rest = b; }
@@ -275,6 +275,7 @@ function zerlege(k) {
     else if (p === '~ enters tapped' || p === '~ enters the battlefield tapped') f.getappt = true;
     else if (p === "~ can't be blocked") f.kw.add('unblockbar');
     else if (p === "~ can't block") f.nichtBlock = true;
+    else if ((m = p.match(/^you may play (an additional land|(two|three) additional lands) on each of your turns$/))) f.extraLand += m[2] ? zahl(m[2]) : 1;
     else if (p === '~ attacks each combat if able') f.mussAn = true;
     else if (p === "~ can't be blocked by more than one creature") f.maxBlocker = 1;
     else if ((m = p.match(new RegExp(`^~ enters(?: the battlefield)? with ${N} \\+1/\\+1 counters? on it$`))) && zahl(m[1]) !== 'x') f.marken = zahl(m[1]);

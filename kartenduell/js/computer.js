@@ -50,10 +50,10 @@ export function bezahle(kosten, steuer, laender) {
     else pips.push([...'WUBRG'].filter(f => s.includes(f)));
   }
   const belegt = new Map();   // Land -> Pip
-  const passt = (l, p) => p.length ? p.some(f => l.farben.includes(f)) : !l.farben.length;
+  const passt = (l, p) => p.length ? p.some(f => l.farben.includes(f)) : !l.farben.length || l.auchFarblos;
   const suche = (i, gesehen) => laender.some(l => { if (gesehen.has(l) || !passt(l, pips[i])) return false; gesehen.add(l); if (!belegt.has(l) || suche(belegt.get(l), gesehen)) { belegt.set(l, i); return true; } return false; });
   for (let i = 0; i < pips.length; i++) if (!suche(i, new Set())) return null;
-  const rest = laender.filter(l => !belegt.has(l)).sort((a, b) => a.farben.length - b.farben.length);
+  const rest = laender.filter(l => !belegt.has(l)).sort((a, b) => (a.rang || 0) - (b.rang || 0) || a.farben.length - b.farben.length);
   frei = Math.max(0, frei);
   return rest.length < frei ? null : [...belegt.keys(), ...rest.slice(0, frei)];
 }
@@ -72,12 +72,24 @@ export function neu(pid, deck, leben, K) {
 }
 /** Manaquellen: ungetappte Länder, dazu Manaartefakte und einsatzbereite Manakreaturen. Eine Quelle mit mehr Mana steht mehrfach drin */
 export function quellen(S, K) {
-  return S.bf.filter(c => !c.tap).flatMap(c => {
-    const k = K.get(c.id); if (!k) return [];
-    if (istLand(k)) return [{ c, farben: landFarben(k) }];
-    const m = lies(k).mana; if (!m || m.opfern || (c.neu && /Creature/.test(typ(k)) && !werte(c, K)?.eile)) return [];
-    return Array.from({ length: m.anzahl }, () => ({ c, farben: m.farben }));
-  });
+  return S.bf.filter(c => !c.tap && !(c.neu && /Creature/.test(typ(K.get(c.id))) && !werte(c, K)?.eile)).flatMap(c => manaVon(c, K, S));
+}
+/** was eine Karte allein durch Tappen an Mana gibt: [{c, farben}], je Mana ein Eintrag */
+export function manaVon(c, K, S) {
+  const k = !c.zu && K.get(c.id); if (!k) return [];
+  const hinten = c.rueck && String(k.typ).split(' // ')[1], land = hinten ? /\bLand\b/.test(hinten) : istLand(k);
+  if (hinten && !land) return [];
+  if (land) {
+    const text = String(k.text || ''), art = hinten || typ(k);
+    // Suchländer wie Evolving Wilds geben kein Mana
+    if (text && !/\badds?\b/i.test(text) && !/Plains|Island|Swamp|Mountain|Forest/.test(art)) return [];
+    const viel = text.match(/^(?:[^\n:]+: )?\{T\}: Add ((?:\{[WUBRGC]\}){2,})/m);
+    if (viel) return [...viel[1].matchAll(/\{(.)\}/g)].map(m => ({ c, farben: m[1] === 'C' ? [] : [m[1]] }));
+    const chef = /commander's color identity/i.test(text) && S && ['cz', 'bf', 'st', 'hand', 'gy', 'ex', 'lib'].flatMap(z => S[z]).filter(x => x.chef).map(x => K.get(x.id)).filter(Boolean);
+    return [{ c, farben: chef?.length ? [...new Set(chef.flatMap(x => x.farben || []))] : landFarben(k), ...(/\{C\}/.test(text) ? { auchFarblos: true } : {}) }];
+  }
+  const m = lies(k).mana;
+  return !m || m.opfern ? [] : Array.from({ length: m.anzahl }, () => ({ c, farben: m.farben }));
 }
 /** Kosten bezahlen und die Quellen tappen; false, wenn es nicht reicht */
 export function zahle(S, K, kosten, steuer = 0) {
@@ -124,14 +136,14 @@ function besteWahl(moeglich, frei, K) {
   return mit ? { ...erste, mit } : erste;
 }
 /** Zuschlag (Kommandeurssteuer) minus Ermäßigungen, nur auf den farblosen Teil */
-function aufschlag(S, K, c, k) {
+export function aufschlag(S, K, c, k) {
   let ab = 0;
   for (const r of lies(k).rabatt) if (S.bf.some(x => new RegExp(`\\b${r.typ}\\b`, 'i').test(x.marke && !x.id ? x.name : typ(K.get(x.id))))) ab += r.n;
   for (const x of S.bf) for (const r of (K.get(x.id) ? lies(K.get(x.id)).zauberRabatt : [])) if (r.art === 'creature' ? istKreatur(k) : r.art === 'noncreature' ? !istKreatur(k) : istZauber(k)) ab += r.n;
   const grau = [...vorn(k.kosten).matchAll(/\{(\d+)\}/g)].reduce((a, m) => a + +m[1], 0);
   return (S.cz.includes(c) ? 2 * S.steuer : 0) - Math.min(ab, grau);
 }
-const spontan = k => /\bInstant\b/.test(typ(k)) || lies(k).kw.has('flash');
+export const spontan = k => /\bInstant\b/.test(typ(k)) || lies(k).kw.has('flash');
 const anlageSchlecht = f => f.statisch.some(s => s.t === 'anlage' && (s.nichtAn || s.nichtBlock || s.schlaeft || s.st < 0 || s.wd < 0));
 /** Ziel für eine Aura oder Ausrüstung */
 function traeger(W, pid, quelle, f, stufe) {
@@ -483,9 +495,10 @@ export function kampf(A, D, ids, blocks, K, alle, w0) {
     const c = A.bf.find(c => c.u === u), w = c && werte(c, K); if (!w) return [];
     if (!w.wachsam) c.tap = 1;
     let bl = (blocks[u] || []).map(x => D.bf.find(c => c.u === x)).filter(Boolean).map(c => ({ c, w: werte(c, K), S: D, s: c.dmg || 0 })).filter(x => x.w).sort((x, y) => x.w.wd - y.w.wd);
-    if (w.bedrohlich && bl.length === 1) bl = [];
+    // Regel 509.1h: einmal geblockt bleibt geblockt, auch wenn der Blocker inzwischen weg ist
+    const erklaert = (blocks[u] || []).length, ungueltig = w.bedrohlich && erklaert === 1; if (ungueltig) bl = [];
     if (w.maxBlocker === 1) bl = bl.slice(-1);
-    return [{ a: { c, w, S: A, s: c.dmg || 0 }, bl, geblockt: bl.length > 0 }];
+    return [{ a: { c, w, S: A, s: c.dmg || 0 }, bl, geblockt: erklaert > 0 && !ungueltig }];
   });
   const tut = (x, erst) => erst ? x.w.erst || x.w.doppel : !x.w.erst || x.w.doppel;
   const geschuetzt = (auf, von) => auf.w.schutz.some(s => von.w.farbe.includes(s));
