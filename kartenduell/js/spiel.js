@@ -11,6 +11,7 @@ import { effekt } from './effekte.js';
 import { tx } from './i18n.js';
 import { Netz, neuerCode, codeSauber } from './netz.js';
 import { $, esc, melde, zeigBlatt, schliess, kbild, mana, mz, mzk, kopier, wach } from './ui.js';
+import { kartentext } from './kartentext.js';
 
 const K = SF.karten; let app, ich = { pid: '', name: '' }, P = null, netz = null, stand = '', standText = '', deckId = null, rueck = [], gegner = null, druecken = null, spaeter = false;
 export const waehle = id => { deckId = id; if (P && !P.id) { P.deckId = id; bereit(); } };
@@ -118,7 +119,7 @@ function compSchritt() {
     const r = C.zaubern(S, K, S.stufe, T.zufall, welt());
     if (!r) { const t = C.nebenbei(S, K, S.stufe, welt()); if (t) sag(t); else c.phase = 'angriff'; }
     else if (r.stapel) { sag(r.text); c.stapel = { ...r.stapel, text: r.text }; nach(); return stapelBlatt(); }
-    else { if (!r.gemeldet) sag(r.text); if (r.zauber && !r.verrechnet) { const k = K.get(r.karte.id); zeigBlatt(`<h2>${tx('{name} wirkt {karte}', { name: esc(l.name), karte: esc(C.name(r.karte, K)) })}</h2><div class="gross">${kbild(r.karte.id)}</div><p class="regel">${mana(k?.text)}</p><p class="klein">${tx('Handle die Wirkung selbst ab. Karten und Leben des Computers änderst du durch Antippen am Tisch.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Erledigt')}</button></div>`); } }
+    else { if (!r.gemeldet) sag(r.text); if (r.zauber && !r.verrechnet) { zeigBlatt(`<h2>${tx('{name} wirkt {karte}', { name: esc(l.name), karte: esc(C.name(r.karte, K)) })}</h2><div class="gross">${kbild(r.karte.id)}</div>${kartentext(r.karte.id)}<p class="klein">${tx('Handle die Wirkung selbst ab. Karten und Leben des Computers änderst du durch Antippen am Tisch.')}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Erledigt')}</button></div>`); } }
   } else if (c.phase === 'angriff') {
     const alle = zustaende(), gegner = Object.fromEntries(P.reihe.filter(p => p !== pid && !P.leute[p]?.aus).map(p => [p, alle[p]])), a = C.angriff(S, gegner, K, S.stufe);
     c.phase = 'ende';
@@ -149,9 +150,9 @@ function gefecht(von, ziel, ids) {
 function stapelBlatt() {
   const s = P.comp?.stapel, S = s && P.comp.bots[s.pid], c = S?.st.find(c => c.u === s.u);
   if (!c) { if (P.comp) P.comp.stapel = null; nach(); return weiter(); }
-  const k = K.get(c.id), fertig = () => { P.comp.stapel = null; rueck = []; schliess(); nach(); melde(P.log.at(-1)); weiter(); };
+  const fertig = () => { P.comp.stapel = null; rueck = []; schliess(); nach(); melde(P.log.at(-1)); weiter(); };
   male();
-  zeigBlatt(`<h2>${esc(werIst(s.pid))} ${esc(s.text)}</h2><div class="gross">${kbild(c.id)}</div><p class="regel">${mana(k?.text)}</p><p class="klein">${tx('Willst du reagieren, dann tu es jetzt am Tisch und tippe danach auf „Verrechnen“.')}</p><div class="reihe"><button class="haupt" data-b="ok">${tx('Durchlassen')}</button><button data-b="zu">${tx('Erst reagieren')}</button><button data-b="nein">${tx('Wurde neutralisiert')}</button></div>`, {
+  zeigBlatt(`<h2>${esc(werIst(s.pid))} ${esc(s.text)}</h2><div class="gross">${kbild(c.id)}</div>${kartentext(c.id)}<p class="klein">${tx('Willst du reagieren, dann tu es jetzt am Tisch und tippe danach auf „Verrechnen“.')}</p><div class="reihe"><button class="haupt" data-b="ok">${tx('Durchlassen')}</button><button data-b="zu">${tx('Erst reagieren')}</button><button data-b="nein">${tx('Wurde neutralisiert')}</button></div>`, {
     ok: () => { W.verrechne(W.welt(welt(), S), s); fertig(); },
     nein: () => { T.bewege(S, s.u, c.chef ? 'cz' : 'gy'); notiz(tx('{karte} wurde neutralisiert.', { karte: C.name(c, K) })); fertig(); } });
 }
@@ -165,7 +166,7 @@ function gegenzauber(u) {
     const weg = () => { T.bewege(P.S, u, c.chef ? 'cz' : 'gy'); notiz(`${werIst(pid)}: ${text}`); rueck = []; zeigMich(); schliess(); nach(); };
     notiz(`${werIst(pid)} ${tx('wirkt {karte}.', { karte: C.name(r.karte, K) })}`);
     if (!r.zahlt) weg();
-    zeigBlatt(`<h2>${esc(werIst(pid))}: ${esc(text)}</h2><div class="gross">${kbild(r.karte.id)}</div>${r.zahlt ? `<p class="klein">${tx('Es sei denn, du bezahlst {n} zusätzliche Mana.', { n: r.zahlt })}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Ich habe bezahlt')}</button><button data-b="weg">${tx('Neutralisiert')}</button></div>` : `<div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`}`, { weg });
+    zeigBlatt(`<h2>${esc(werIst(pid))}: ${esc(text)}</h2><div class="gross">${kbild(r.karte.id)}</div>${kartentext(r.karte.id)}${r.zahlt ? `<p class="klein">${tx('Es sei denn, du bezahlst {n} zusätzliche Mana.', { n: r.zahlt })}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Ich habe bezahlt')}</button><button data-b="weg">${tx('Neutralisiert')}</button></div>` : `<div class="reihe"><button class="haupt" data-b="zu">${tx('Weiter')}</button></div>`}`, { weg });
     nach(); return;
   }
 }
@@ -274,7 +275,7 @@ function nachricht(von, m) {
   else if (m.t === 'zug' && zugOk(m.zug) && m.zug.nr > P.zug.nr) neuerZug(m.zug);
   else if (m.t === 'gib' && P.S) { const c = T.sauberKarte(m.karte); if (c && !T.karte(P.S, c.u)) { P.S.bf.push(c); rueck = []; nachladen([c]); melde(tx('{name} gibt dir {karte}.', { name: l.name, karte: wie(c) })); zeigMich(); } }
   else if (m.t === 'zurueck' && P.S) { const c = T.sauberKarte(m.karte); if (c && c.own === ich.pid && ['gy', 'ex', 'hand', 'lib', 'cz'].includes(m.zone) && !T.karte(P.S, c.u)) { const n = { u: c.u, id: c.id, foil: c.foil, own: c.own, ...(c.chef ? { chef: 1 } : {}) }; if (m.zone === 'lib' && !m.unten) P.S.lib.unshift(n); else P.S[m.zone].push(n); rueck = []; zeigMich(); } }
-  else if (m.t === 'zeig' && Array.isArray(m.ids)) { const ids = m.ids.filter(i => typeof i === 'string' && SF.UUID.test(i)).slice(0, 120); nachladen(ids.map(id => ({ id }))); zeigBlatt(`<h2>${tx('{name} zeigt dir', { name: esc(l.name) })}</h2><div class="gitter">${ids.map(i => `<div>${kbild(i)}</div>`).join('')}</div><div class="reihe"><button class="haupt" data-b="zu">${tx('Gesehen')}</button></div>`); }
+  else if (m.t === 'zeig' && Array.isArray(m.ids)) { const ids = m.ids.filter(i => typeof i === 'string' && SF.UUID.test(i)).slice(0, 120); nachladen(ids.map(id => ({ id }))); zeigtBlatt(l.name, ids); }
   sichern(); neuZeichnen();
 }
 let laden = Promise.resolve(); const versucht = new Set();
@@ -286,10 +287,24 @@ function beginn(id, reihe, zug) {
   Object.assign(P, { id, reihe, zug: { nr: 0, i: 0 }, log: [], deckId }); if (zugOk(zug)) P.zug = { nr: zug.nr, i: zug.i }; for (const l of Object.values(P.leute)) l.pub = null;
   P.S = T.neu(ich.pid, d.karten, P.leben); rueck = []; gegner = null; notiz(reihe.length > 1 ? reihe[0] === ich.pid && !ich.name ? tx('Du beginnst.') : tx('{name} beginnt.', { name: werIst(reihe[0]) }) : tx('Probepartie gestartet.'));
   if (reihe[P.zug.i] === ich.pid && P.zug.nr === 0 && reihe.length > 2) T.zieh(P.S); sichern(); zeigMich(); zeigTisch();
-  zeigBlatt(`<h2>${tx('Deine Starthand')}</h2><div class="gitter">${P.S.hand.map(c => `<div>${kbild(c.id)}</div>`).join('')}</div><div class="reihe"><button class="haupt" data-b="zu">${tx('Behalten')}</button><button data-b="mull">Mulligan</button></div>`, { mull: mulligan });
+  starthandBlatt();
   effekt('start');
 }
-function mulligan() { tu(tx('nimmt einen Mulligan.'), T.mulligan); const n = P.S.mull; zeigBlatt(`<h2>Mulligan ${n}</h2><div class="gitter">${P.S.hand.map(c => `<div>${kbild(c.id)}</div>`).join('')}</div><p class="klein">${tx('Wenn du behältst, legst du {n} unter die Bibliothek: Karte in der Hand antippen, dann „Unter die Bibliothek“.', { n: mzk(n) })}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Behalten')}</button><button data-b="mull">${tx('Noch ein Mulligan')}</button></div>`, { mull: mulligan }); }
+// Kartengitter zum Antippen: Karte groß mit Text, danach zurück zum vorherigen Blatt
+const gitterGross = ids => `<div class="gitter">${ids.map((i, n) => `<button data-b="gross" data-i="${n}">${kbild(i)}</button>`).join('')}</div>`;
+function grossAuf(id, zurueck) { zeigBlatt(`<div class="gross">${kbild(id)}</div><h2>${esc(K.get(id)?.name || tx('Karte'))}</h2>${kartentext(id)}<div class="reihe"><button class="haupt" data-b="zu">${tx('Zurück')}</button></div>`, {}, () => { if (P?.S) zurueck(); }); }
+function starthandBlatt() {
+  const ids = P.S.hand.map(c => c.id);
+  zeigBlatt(`<h2>${tx('Deine Starthand')}</h2>${gitterGross(ids)}<div class="reihe"><button class="haupt" data-b="zu">${tx('Behalten')}</button><button data-b="mull">Mulligan</button></div>`, { mull: mulligan, gross: e => grossAuf(ids[+e.dataset.i], starthandBlatt) });
+}
+function mulligan() { tu(tx('nimmt einen Mulligan.'), T.mulligan); mulliganBlatt(); }
+function mulliganBlatt() {
+  const n = P.S.mull, ids = P.S.hand.map(c => c.id);
+  zeigBlatt(`<h2>Mulligan ${n}</h2>${gitterGross(ids)}<p class="klein">${tx('Wenn du behältst, legst du {n} unter die Bibliothek: Karte in der Hand antippen, dann „Unter die Bibliothek“.', { n: mzk(n) })}</p><div class="reihe"><button class="haupt" data-b="zu">${tx('Behalten')}</button><button data-b="mull">${tx('Noch ein Mulligan')}</button></div>`, { mull: mulligan, gross: e => grossAuf(ids[+e.dataset.i], mulliganBlatt) });
+}
+function zeigtBlatt(name, ids) {
+  zeigBlatt(`<h2>${tx('{name} zeigt dir', { name: esc(name) })}</h2>${gitterGross(ids)}<div class="reihe"><button class="haupt" data-b="zu">${tx('Gesehen')}</button></div>`, { gross: e => grossAuf(ids[+e.dataset.i], () => zeigtBlatt(name, ids)) });
+}
 function neuerZug(z) { P.zug = { nr: z.nr, i: z.i }; const p = P.reihe[z.i]; notiz(p === ich.pid && !ich.name ? tx('Du bist am Zug.') : tx('{name} ist am Zug.', { name: werIst(p) })); if (p === ich.pid && P.S) { if (P.comp) P.S.bf.forEach(c => { if (!c.eff?.schlaeft) c.tap = 0; }); else T.enttappe(P.S); if (!T.zieh(P.S) && P.comp) P.S.leer = 1; rueck = []; zeigMich(); melde(tx('Du bist dran: enttappt und eine Karte gezogen.')); navigator.vibrate?.(60); } sichern(); }
 /** eigene Aktion: merken, ausführen, allen zeigen */
 function tu(text, f) { rueck.push(JSON.stringify(P.S)); if (rueck.length > 30) rueck.shift(); const r = f(P.S); if (text) sage(text); rechne(); if (P.comp) pub(); zeigMich(); stand2(); sichern(); male(); return r; }
@@ -341,7 +356,7 @@ function male() {
   el.addEventListener('pointerup', () => { const d = druecken; if (!d) return; frei(); const [z] = T.wo(P.S, d.u); if (z === 'bf') { const c = T.karte(P.S, d.u); tu(c.tap ? tx('enttappt {karte}.', { karte: wie(c) }) : tx('tappt {karte}.', { karte: wie(c) }), () => { c.tap = c.tap ? 0 : 1; }); } else setTimeout(() => karteAuf(d.u)); });
   el.addEventListener('pointercancel', frei); el.addEventListener('contextmenu', e => e.preventDefault());
 }
-const kopfKarte = c => { const k = K.get(c.id); return `<div class="gross">${c.zu ? '<span class="kb"></span>' : c.marke && !c.id ? `<span class="kb" style="background:${FARBE[c.farbe] || '#6b6f73'}"><i>${esc(c.name)}<br>${esc(c.pt)}</i></span>` : kbild(c.id, 'normal', c.rueck)}</div><h2>${esc(wie(c))}</h2>${k && !c.zu ? `<p class="klein">${esc(k.typ)} ${mana(k.kosten)} ${esc(k.pt)}${c.eff || c.bis || c.dmg ? ` → ${esc(aktuell(c).replace(/<[^>]*>/g, ''))}` : ''}</p><p class="regel">${mana(k.text)}</p>` : ''}${c.notiz ? `<p>${tx('Notiz')}: ${esc(c.notiz)}</p>` : ''}`; };
+const kopfKarte = c => { const k = K.get(c.id); return `<div class="gross">${c.zu ? '<span class="kb"></span>' : c.marke && !c.id ? `<span class="kb" style="background:${FARBE[c.farbe] || '#6b6f73'}"><i>${esc(c.name)}<br>${esc(c.pt)}</i></span>` : kbild(c.id, 'normal', c.rueck)}</div><h2>${esc(wie(c))}</h2>${k && !c.zu ? `<p class="klein">${mana(k.kosten)} ${esc(k.pt)}${c.eff || c.bis || c.dmg ? ` → ${esc(aktuell(c).replace(/<[^>]*>/g, ''))}` : ''}</p>` : ''}${c.zu ? '' : kartentext(c.id)}${c.notiz ? `<p>${tx('Notiz')}: ${esc(c.notiz)}</p>` : ''}`; };
 const zaehler = (n, a, w) => `<div class="zaehl"><span>${n}</span><button data-b="z" data-k="${a}" data-d="-1" aria-label="${n}: ${tx('weniger')}">−</button><b>${w || 0}</b><button data-b="z" data-k="${a}" data-d="1" aria-label="${n}: ${tx('mehr')}">+</button></div>`;
 function karteAuf(u, zurueck) {
   const c = T.karte(P.S, u), [z] = T.wo(P.S, u);

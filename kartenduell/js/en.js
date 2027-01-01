@@ -1,5 +1,13 @@
 // Englische Texte. Schlüssel ist der deutsche Text aus dem Code; tests/sprache.mjs prüft, dass keiner fehlt.
 export default {
+  'Kartentext wird geladen …': 'Loading card text …',
+  'Kartentext nicht verfügbar. Dafür braucht die App Netz.': 'Card text not available. The app needs a connection for it.',
+  'Tippe ein Wort an, dann steht darunter die Bedeutung.': 'Tap an underlined term for an explanation.',
+  'Name, wird nicht übersetzt.': 'A name, not translated.',
+  'Stärke {a}, Widerstandskraft {b}': 'Power {a}, toughness {b}',
+  'nicht im Wörterbuch': 'not in the dictionary',
+  'Kartentexte übersetzen': 'Card text help',
+  'Wo eine Karte groß zu sehen ist, steht darunter ihr englischer Text. Tippe ein Wort an, dann erscheint die deutsche Bedeutung, bei Spielbegriffen mit Erklärung. Das eingebaute Wörterbuch braucht kein Netz. Es übersetzt Wort für Wort, nicht ganze Sätze.': 'Wherever a card is shown large, its English text appears below it. Tap an underlined game term to see an explanation. This works without a connection.',
   'Aktualisieren': 'Update',
   'Installierte Version: {v}': 'Installed version: {v}',
   'Nach Update suchen': 'Check for updates',
