@@ -12,7 +12,7 @@ export const schliess = () => { if (blatt().open) blatt().close(); };
 export function blattStart() {
   const b = blatt();
   b.addEventListener('click', e => { if (Date.now() < +b.dataset.ab) return; if (e.target === b) return schliess(); const k = e.target.closest('[data-b]'); if (!k || k.disabled) return; if (k.dataset.b === 'zu') return schliess(); b.tun[k.dataset.b]?.(k, e); });
-  b.addEventListener('close', () => { const f = beimZu; beimZu = null; f?.(); });
+  b.addEventListener('close', () => { if (b.open) return; const f = beimZu; beimZu = null; f?.(); });
 }
 /** Adresse des Kartenbilds: deutscher Druck, wenn es ihn gibt; echt: nur das Bild genau dieses Drucks */
 function bildQuelle(id, gross, hinten, echt) { const d = D.de(id), nimm = d?.b && !(hinten && !d.r) && !(echt && d.fremd); return bild(nimm ? d.b : id, gross, hinten ? 'back' : 'front'); }

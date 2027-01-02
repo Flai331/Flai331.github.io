@@ -255,7 +255,7 @@ export function zahleWard(W, pid, ziele) {
 
 // ---- Wirkungen ausführen ----
 /** Text für die Ziele, zum Beispiel „Serra Angel“ oder „dich“ */
-export const zielText = (W, ziele) => [...new Set(ziele.flat().filter(Boolean).map(z => z.spieler ? W.name(z.spieler) : finde(W, z.u) ? kartenName(finde(W, z.u).c, W.K) : ''))].filter(Boolean).join(', ');
+export const zielText = (W, ziele) => [...new Set(ziele.flat().filter(Boolean).map(z => z.spieler ? W.wen(z.spieler) : finde(W, z.u) ? kartenName(finde(W, z.u).c, W.K) : ''))].filter(Boolean).join(', ');
 function ziehe(W, pid, n) { const S = W.alle[pid]; if (T.zieh(S, n) < n) S.leer = 1; }
 function schadenAn(W, quelle, pid, x, n) {
   if (x.w?.schutz.some(s => W.K.get(quelle.id)?.farben?.includes(s)) || n <= 0) return;
@@ -306,7 +306,7 @@ export function fuehre(W, pid, quelle, fx, o = {}) {
       for (const p of [...leute(f.an), ...da.map(x => x.spieler)].filter(Boolean)) {
         const Z = W.alle[p];
         if (p === W.mensch && W.stapel) {   // der Mensch wählt selbst; nicht seine eigene Wirkung: gleich danach fragen
-          if (!o.wahl && o.nur === undefined) { lege(W, { art: 'faehig', pid: p, q: abbild(quelle), fx: [{ t: 'abwurf', n, an: 'ich' }], ziele: [[]] }); continue; }
+          if (!o.wahl && o.nur === undefined) { W.sag(tx('{karte}: {wer} – {n} Karte(n) abzuwerfen.', { karte: nm, wer: wer(p), n })); lege(W, { art: 'faehig', pid: p, q: abbild(quelle), fx: [{ t: 'abwurf', n, an: 'ich' }], ziele: [[]] }); continue; }
           const us = o.wahl || Z.hand.slice(0, n).map(c => c.u); us.forEach(u => T.bewege(Z, u, 'gy')); W.sag(tx('{karte}: {wer} – {n} Karte(n) abgeworfen.', { karte: nm, wer: wer(p), n: us.length })); continue;
         }
         if (!Z.stufe) { W.sag(tx('{karte}: {wer} – bitte {n} Karte(n) von Hand abwerfen.', { karte: nm, wer: wer(p), n })); continue; }
@@ -346,6 +346,7 @@ export function fuehre(W, pid, quelle, fx, o = {}) {
       const unten = o.wahl ? oben.filter(c => o.wahl.unten.includes(c.u)) : oben.filter(c => ist(c, K, 'land') ? laender >= 5 : laender < 3 && (K.get(c.id)?.mw || 0) > 4);
       const bleibt = oben.filter(c => !unten.includes(c)); if (o.wahl) bleibt.sort((a, b) => o.wahl.oben.indexOf(a.u) - o.wahl.oben.indexOf(b.u));
       S.lib.unshift(...bleibt); S[f.gy ? 'gy' : 'lib'].push(...unten);
+      if (oben.length) W.sag(tx('{karte}: {wer} – {n} Karte(n) von oben angesehen, {m} davon weggelegt.', { karte: nm, wer: wer(pid), n: oben.length, m: unten.length }));
     } else if (f.t === 'landsuche' || f.t === 'landfund') {
       const j = S.lib.findIndex(c => ist(c, K, f.t === 'landsuche' ? 'basic' : 'land') && (f.t !== 'landsuche' || o.wahl === undefined || c.u === o.wahl));
       if (j < 0) { if (f.t === 'landsuche') T.mische(S.lib); continue; }
